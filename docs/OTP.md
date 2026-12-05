@@ -208,14 +208,71 @@ OTP_FIXED_CODE=123456
 `OtpService::generateCode()` and is deliberately not configurable — a fixed
 code in production would be a master key to every account.
 
-### Adding a real provider
+## MSG91 (the live gateway)
 
-1. Implement `App\Contracts\SmsSender` — one `send(string $phone, string $message)` method
+```env
+SMS_DRIVER=msg91
+SMS_SENDER_ID=NEXMLE        # the DLT-approved header, 6 letters
+MSG91_AUTH_KEY=…            # MSG91 dashboard
+MSG91_TEMPLATE_ID=…         # the DLT template, printed beside the sample code
+MSG91_VAR_CODE=var1         # which blank in that template the code fills
+```
+
+Then rebuild the config cache and restart the worker, or none of it takes
+effect:
+
+```bash
+sudo -u www-data php artisan config:cache
+sudo systemctl restart php8.5-fpm nexmile-worker
+sudo -u www-data php artisan nexmile:sms-doctor
+sudo -u www-data php artisan nexmile:sms-doctor --to=9XXXXXXXXX   # sends one real message
+```
+
+### The wording is not in this repository
+
+This is the part that surprises people. Indian operators only carry text that
+matches a template registered with the DLT registry, so MSG91 takes a
+**template id and the values that fill its blanks** — never a sentence. The
+message a customer reads lives in the MSG91 dashboard.
+
+So the string in `OtpDelivery::send()` is what the **log** driver prints and
+what the code looks like in development. Editing it changes nothing a
+customer sees. To change that, edit the template at MSG91 and have it
+re-approved.
+
+`MSG91_VAR_CODE` is the name MSG91 gave that blank when the template was
+created — usually `var1`, but it is whatever was typed in at the time, and a
+wrong name fails every message. `nexmile:sms-doctor` prints the mapping.
+
+`MSG91_VAR_MINUTES` stays **empty** unless the template really has a second
+blank for the validity period. Most write it as fixed text, and sending a
+blank the template does not have fails the whole message.
+
+### Why a 200 is not a success
+
+MSG91 answers an unapproved template, an empty balance and a number it will
+not send to all with **HTTP 200** and `"type": "error"` in the body.
+`Msg91SmsSender` checks the body, not just the status — otherwise the app
+would report codes it never sent.
+
+### The driver refuses to pretend in production
+
+`SMS_DRIVER=log` on a production server writes every login code to a file
+nobody reads. The API still answers 200, the app still says "code sent", and
+no code arrives — nothing in that chain looks broken from either end.
+
+So `log` and `null` throw when `APP_ENV=production`, and an unknown driver
+name is an error rather than a quiet fallback to the one driver that reaches
+nobody.
+
+### Adding a different provider
+
+1. Implement `App\Contracts\SmsSender` — `send(string $phone, string $message, array $variables = [])`
 2. Register it in `AppServiceProvider::register()`
 3. Set `SMS_DRIVER` and the provider credentials in `.env`
 
-Nothing else changes. MSG91 and Fast2SMS are the usual choices for Indian
-numbers; Twilio costs noticeably more per message here.
+Fast2SMS is the usual alternative for Indian numbers; Twilio costs noticeably
+more per message here.
 
 Send OTPs over a **transactional** route, not promotional — promotional SMS is
 blocked for numbers registered on DND, which would silently lock those users

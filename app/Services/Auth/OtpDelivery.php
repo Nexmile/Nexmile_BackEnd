@@ -42,7 +42,17 @@ class OtpDelivery
          * Kept to a single variable and fixed wording. Indian operators reject
          * any message that does not match its DLT-approved template exactly,
          * so the text here and the registered template must stay in step.
+         *
+         * The sentence and its parts are both passed, and which one is used
+         * depends on the driver. A real gateway sends the parts and takes the
+         * wording from the template registered with it, so **editing the
+         * sentence below changes the log and changes nothing a customer
+         * reads** — that lives in the MSG91 dashboard.
          */
-        $this->sms->send($identifier, "{$code} is your Nexmile verification code. Valid for {$minutes} minutes. Do not share it with anyone.");
+        $this->sms->send(
+            $identifier,
+            "{$code} is your Nexmile verification code. Valid for {$minutes} minutes. Do not share it with anyone.",
+            ['code' => $code, 'minutes' => $minutes],
+        );
     }
 }

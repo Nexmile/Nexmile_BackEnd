@@ -9,7 +9,7 @@ use App\Contracts\SmsSender;
  */
 class NullSmsSender implements SmsSender
 {
-    public function send(string $phone, string $message): void
+    public function send(string $phone, string $message, array $variables = []): void
     {
         // Intentionally does nothing.
     }

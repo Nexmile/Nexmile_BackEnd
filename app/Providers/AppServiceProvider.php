@@ -6,22 +6,23 @@ use App\Contracts\PaymentGateway;
 use App\Contracts\PushSender;
 use App\Contracts\RoadDistanceProvider;
 use App\Contracts\RouteProvider;
-use App\Contracts\SpeechProvider;
 use App\Contracts\SmsSender;
+use App\Contracts\SpeechProvider;
 use App\Services\Discovery\RoadDistance\GoogleDistanceMatrix;
 use App\Services\Discovery\RoadDistance\NullRoadDistance;
 use App\Services\LiveState\Routing\GoogleDirections;
 use App\Services\LiveState\Routing\GoogleRoutes;
 use App\Services\LiveState\Routing\NullRoute;
 use App\Services\Payments\FakeGateway;
-use App\Services\Speech\NullSpeech;
-use App\Services\Speech\SarvamSpeech;
 use App\Services\Payments\RazorpayGateway;
 use App\Services\Push\FcmPushSender;
 use App\Services\Push\LogPushSender;
 use App\Services\Push\NullPushSender;
 use App\Services\Sms\LogSmsSender;
+use App\Services\Sms\Msg91SmsSender;
 use App\Services\Sms\NullSmsSender;
+use App\Services\Speech\NullSpeech;
+use App\Services\Speech\SarvamSpeech;
 use App\Services\Support\BpoClient;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
@@ -59,11 +60,29 @@ class AppServiceProvider extends ServiceProvider
             token: (string) (config('support.token') ?? ''),
             timeout: (int) config('support.timeout_seconds'),
         ));
-        // Swap SMS_DRIVER to add a real gateway; nothing else changes.
+        /*
+         * SMS. A closed vocabulary, and strict about it, because the way
+         * this breaks is silent.
+         *
+         * SMS_DRIVER left at `log` on a production server writes every
+         * login code to a file nobody reads. The API still answers 200, the
+         * app still says "code sent", and no code arrives. Nothing in that
+         * chain looks broken from either end, and the only way to find it is
+         * to already suspect it.
+         *
+         * So a driver that cannot deliver refuses to exist in production,
+         * and an unknown name is an error rather than a quiet fallback to
+         * the one driver that reaches nobody.
+         */
         $this->app->bind(SmsSender::class, function () {
-            return match (config('sms.driver')) {
-                'null' => new NullSmsSender,
-                default => new LogSmsSender,
+            $driver = (string) config('sms.driver');
+
+            return match ($driver) {
+                'msg91' => $this->msg91Sender(),
+                'null', 'log' => $this->pretendSmsSender($driver),
+                default => throw new RuntimeException(
+                    "Unknown SMS_DRIVER [{$driver}]. Use msg91, log or null."
+                ),
             };
         });
 
@@ -210,6 +229,52 @@ class AppServiceProvider extends ServiceProvider
                 .'production, or leave PAYMENT_GATEWAY unset for cash only.'
             );
         });
+    }
+
+    /**
+     * The real gateway, or a clear reason why not.
+     *
+     * Both values are checked here rather than at the moment a customer
+     * taps "send code", so a half-filled `.env` is a deploy-time error
+     * instead of a login that fails for one person at a time.
+     */
+    private function msg91Sender(): Msg91SmsSender
+    {
+        $key = (string) (config('sms.providers.msg91.key') ?? '');
+        $template = (string) (config('sms.providers.msg91.template_id') ?? '');
+
+        if ($key === '' || $template === '') {
+            throw new RuntimeException(
+                'SMS_DRIVER=msg91 needs both MSG91_AUTH_KEY and MSG91_TEMPLATE_ID. '
+                .'Run `php artisan nexmile:sms-doctor` to see which is missing.'
+            );
+        }
+
+        return new Msg91SmsSender(
+            key: $key,
+            templateId: $template,
+            url: (string) config('sms.providers.msg91.url'),
+            timeout: (int) config('sms.providers.msg91.timeout_seconds'),
+            variableNames: (array) config('sms.providers.msg91.variables'),
+        );
+    }
+
+    /**
+     * A driver that does not reach a phone.
+     *
+     * Useful everywhere except the one place it is indistinguishable from
+     * working, so it is refused there.
+     */
+    private function pretendSmsSender(string $driver): SmsSender
+    {
+        if ($this->app->environment('production')) {
+            throw new RuntimeException(
+                "SMS_DRIVER={$driver} refuses to run in production — no customer would ever "
+                .'receive a code, and nothing would look broken. Set SMS_DRIVER=msg91.'
+            );
+        }
+
+        return $driver === 'null' ? new NullSmsSender : new LogSmsSender;
     }
 
     /**
