@@ -99,4 +99,80 @@ return [
         ],
     ],
 
+    /*
+     * Order chat — the customer and the rider.
+     *
+     * Two shapes. A typed message cannot be translated, so `:message` carries
+     * the sender's own words through unchanged. A quick reply arrives as a
+     * code, so each one has its own key here and is read in the recipient's
+     * language — which is the whole point of the codes, and it has to hold on
+     * the lock screen as much as inside the app.
+     *
+     * Every code in config('chat.quick_replies') must exist here in all three
+     * languages. A test asserts it: a missing key renders as the key itself,
+     * and "push.chat.quick.rider.arrived" on somebody's phone is worse than no
+     * notification at all.
+     */
+    'chat' => [
+
+        'from_rider' => [
+            'title' => ':rider (Delivery partner)',
+            'body' => ':message',
+        ],
+
+        'from_customer' => [
+            'title' => ':name',
+            'body' => ':message',
+        ],
+
+        'quick' => [
+
+            'rider' => [
+                'on_my_way' => [
+                    'title' => ':rider (Delivery partner)',
+                    'body' => 'On the way to collect your order.',
+                ],
+                'at_restaurant' => [
+                    'title' => ':rider (Delivery partner)',
+                    'body' => 'At the restaurant. Leaving as soon as I have it.',
+                ],
+                'arrived' => [
+                    'title' => ':rider (Delivery partner)',
+                    'body' => 'I have arrived with your order.',
+                ],
+                'traffic' => [
+                    'title' => ':rider (Delivery partner)',
+                    'body' => 'Stuck in traffic. Running a little late.',
+                ],
+                'cant_find' => [
+                    'title' => ':rider (Delivery partner)',
+                    'body' => 'I cannot find your address. Can you help?',
+                ],
+                'come_to_gate' => [
+                    'title' => ':rider (Delivery partner)',
+                    'body' => 'Could you come to the gate?',
+                ],
+            ],
+
+            'customer' => [
+                'leave_at_door' => [
+                    'title' => ':name',
+                    'body' => 'Please leave it at the door.',
+                ],
+                'call_on_arrival' => [
+                    'title' => ':name',
+                    'body' => 'Please call when you arrive.',
+                ],
+                'coming_down' => [
+                    'title' => ':name',
+                    'body' => 'Coming down now.',
+                ],
+                'wait_few_minutes' => [
+                    'title' => ':name',
+                    'body' => 'Please wait a few minutes.',
+                ],
+            ],
+        ],
+    ],
+
 ];

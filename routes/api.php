@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\Merchant\OptionGroupController;
 use App\Http\Controllers\Api\V1\Merchant\OrderController as MerchantOrderController;
 use App\Http\Controllers\Api\V1\Merchant\ProfileController as MerchantProfileController;
 use App\Http\Controllers\Api\V1\Merchant\StorefrontController;
+use App\Http\Controllers\Api\V1\OrderChatController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProfileController;
@@ -31,6 +32,7 @@ use App\Http\Controllers\Api\V1\Rider\EarningsController as RiderEarningsControl
 use App\Http\Controllers\Api\V1\Rider\KycController as RiderKycController;
 use App\Http\Controllers\Api\V1\Rider\LocationController as RiderLocationController;
 use App\Http\Controllers\Api\V1\Rider\OfferController as RiderOfferController;
+use App\Http\Controllers\Api\V1\Rider\OrderChatController as RiderOrderChatController;
 use App\Http\Controllers\Api\V1\Rider\OrderController as RiderOrderController;
 use App\Http\Controllers\Api\V1\Rider\PayoutController as RiderPayoutController;
 use App\Http\Controllers\Api\V1\Rider\ProfileController as RiderProfileController;
@@ -285,6 +287,21 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
              * at me", and there was nowhere else to say it.
              */
             Route::post('{order}/report-rider', [RiderReportController::class, 'store'])->name('report-rider');
+
+            /*
+             * Chatting to the delivery partner.
+             *
+             * Nothing appears in either app until the `chat` object on tracking
+             * says `enabled` — which happens the moment a rider is assigned, so
+             * the feature switches on from here rather than in a release.
+             *
+             * Reading is not throttled: the screen polls every four seconds
+             * while it is open and that is the design, not abuse. Sending is,
+             * because each one is a push to somebody on a motorcycle.
+             */
+            Route::get('{order}/chat/messages', [OrderChatController::class, 'index'])->name('chat.index');
+            Route::post('{order}/chat/messages', [OrderChatController::class, 'store'])
+                ->middleware('throttle:chat')->name('chat.store');
         });
     });
 
@@ -376,6 +393,17 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('{order}/reached-customer', [RiderOrderController::class, 'reachedCustomer'])->name('reached-customer');
             Route::post('{order}/release', [RiderOrderController::class, 'release'])->name('release');
             Route::post('{order}/deliver', [RiderOrderController::class, 'deliver'])->name('deliver');
+
+            /*
+             * The rider's end of the same conversation.
+             *
+             * Scoped to this rider's own thread: an order released and taken by
+             * somebody else carries talk of a stranger's gate code, and the
+             * rider who takes over starts on an empty screen.
+             */
+            Route::get('{order}/chat/messages', [RiderOrderChatController::class, 'index'])->name('chat.index');
+            Route::post('{order}/chat/messages', [RiderOrderChatController::class, 'store'])
+                ->middleware('throttle:chat')->name('chat.store');
         });
     });
 

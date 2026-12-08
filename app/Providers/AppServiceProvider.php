@@ -305,6 +305,18 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('speech', fn (Request $request) => Limit::perMinute(
             (int) config('speech.rate_limit_per_minute')
         )->by((string) $request->user()?->id));
+
+        /*
+         * Sending in an order chat. Reading is not limited — the screen polls
+         * every four seconds by design — but every message sent is a push to
+         * somebody riding a motorcycle, so the write side is.
+         *
+         * Keyed on the person, not the order: a customer with two live orders
+         * is entitled to talk in both.
+         */
+        RateLimiter::for('chat', fn (Request $request) => Limit::perMinute(
+            (int) config('chat.messages_per_minute')
+        )->by((string) $request->user()?->id));
     }
 
     /**

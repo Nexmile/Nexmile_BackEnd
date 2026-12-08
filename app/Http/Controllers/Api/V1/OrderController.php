@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\ChatSender;
 use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CartResource;
 use App\Http\Resources\OrderResource;
 use App\Models\Order;
+use App\Services\Chat\OrderChatService;
 use App\Services\LiveState\OrderStateService;
 use App\Services\LiveState\TrackingService;
 use App\Services\Orders\CartService;
@@ -79,7 +81,7 @@ class OrderController extends Controller
      * order is in flight, so it reads Redis and falls back to MySQL rather
      * than loading the whole order each time.
      */
-    public function track(Request $request, int $order, TrackingService $tracking): JsonResponse
+    public function track(Request $request, int $order, TrackingService $tracking, OrderChatService $chat): JsonResponse
     {
         $model = $this->find($request, $order, ['items', 'merchant', 'rider.user']);
 
@@ -177,6 +179,22 @@ class OrderController extends Controller
                  * their own business, not the customer's.
                  */
                 'rider' => $live['rider'],
+
+                /*
+                 * Whether there is anybody to talk to, and whether anything is
+                 * waiting to be read.
+                 *
+                 * The whole feature hangs off this object. `enabled` false —
+                 * which is every order until a rider takes it — and the app
+                 * shows what it showed before chat existed: a Message button
+                 * that opens SMS. So chat appears and disappears from here
+                 * rather than from an app release.
+                 *
+                 * On the tracking poll because that is the screen the customer
+                 * already has open while a delivery is running, and a badge
+                 * nobody is polling for is a badge nobody sees.
+                 */
+                'chat' => $chat->state($model, ChatSender::Customer),
 
                 /*
                  * The two ends of the journey, so the map has something to

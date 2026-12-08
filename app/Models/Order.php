@@ -90,6 +90,20 @@ class Order extends Model
         return $this->hasMany(RiderReport::class);
     }
 
+    /**
+     * The chat between the customer and the rider.
+     *
+     * Every message on the order, including threads belonging to a rider who
+     * released it. Who may *see* which of them is not a property of the order —
+     * it depends on who is asking — so the filtering lives in
+     * OrderMessage::scopeVisibleTo rather than here, where it would be silently
+     * wrong for one of the two readers.
+     */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(OrderMessage::class);
+    }
+
     /** The single rating left against this order (EP12). */
     public function review(): HasOne
     {

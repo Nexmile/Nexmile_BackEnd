@@ -9,6 +9,7 @@ use App\Enums\RiderStatus;
 use App\Models\Order;
 use App\Models\Rider;
 use Illuminate\Support\Facades\DB;
+use App\Services\Chat\OrderChatService;
 use App\Services\Discovery\NearbyMerchantService;
 use App\Services\LiveState\DispatchQueueService;
 use App\Services\LiveState\RiderLocationService;
@@ -141,6 +142,13 @@ class DispatchService
         }
 
         $order->refresh();
+
+        /*
+         * If this order already carried a conversation with a different rider,
+         * tell the customer their delivery partner changed. Silent when there
+         * was nothing to explain.
+         */
+        app(OrderChatService::class)->riderChangedIfNeeded($order);
 
         /*
          * Where the rider was when they took it. The first mile is measured

@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\ChatSender;
+use App\Services\Chat\OrderChatService;
 use App\Services\Media\ImageService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -25,6 +27,25 @@ class RiderOrderResource extends JsonResource
             'order_number' => $this->order_number,
             'status' => $this->status,
             'status_label' => __('portal.status.'.$this->status->value),
+
+            /*
+             * The chat with the customer.
+             *
+             * `enabled` is false on every order this rider has not been
+             * assigned, and the app then draws no chat button at all — the
+             * feature turns on from the server.
+             *
+             * `chat_unread_count` is loaded by the controller for a list, so
+             * drawing fifty rows is one query rather than fifty. Falls through
+             * to counting when it was not loaded, which is the single-order
+             * case.
+             */
+            'chat' => app(OrderChatService::class)->state(
+                $this->resource,
+                ChatSender::Rider,
+                $this->rider_id,
+                $this->chat_unread_count ?? null,
+            ),
 
             'pickup' => [
                 'name' => $this->merchant?->business_name,
