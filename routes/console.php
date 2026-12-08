@@ -50,6 +50,21 @@ Schedule::command('nexmile:prune-location-history')
     ->runInBackground();
 
 /*
+ * Order chats past their retention period.
+ *
+ * Same argument as the trails above, about different data. A thread holds a
+ * gate code, a floor number and who was home — detail two people needed for
+ * twenty minutes, not for years. `chat.retention_days` is a commitment only
+ * while something enforces it.
+ *
+ * At 03:55, right behind the trails: both are the same night's clearing up.
+ */
+Schedule::command('nexmile:prune-order-chats')
+    ->dailyAt('03:55')
+    ->withoutOverlapping()
+    ->runInBackground();
+
+/*
  * Which dishes each restaurant is known for, from the last 30 days of
  * delivered orders. Overnight because the answer barely moves in a day and
  * the GROUP BY is not something to run while kitchens are busy.

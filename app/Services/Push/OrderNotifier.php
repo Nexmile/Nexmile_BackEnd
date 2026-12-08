@@ -2,10 +2,12 @@
 
 namespace App\Services\Push;
 
+use App\Enums\ChatSender;
 use App\Enums\FulfilmentType;
 use App\Enums\RiderStatus;
 use App\Jobs\RequestOrderReview;
 use App\Models\Order;
+use App\Models\OrderMessage;
 use App\Models\Rider;
 use App\Models\User;
 
@@ -304,5 +306,78 @@ class OrderNotifier
             ->filter(fn (Rider $rider) => $rider->user_id !== $order->user_id)
             ->pluck('user_id')
             ->all();
+    }
+
+    /**
+     * Somebody wrote in an order's chat; tell the other end.
+     *
+     * The interesting case is a quick reply. What crossed the wire was a
+     * **code**, so the notification can be worded in the reader's own
+     * language — a rider tapping "I've arrived" in Hindi reaches a Tamil
+     * customer's lock screen in Tamil. A typed message cannot be translated
+     * and is passed through as written, which is the honest fallback: those
+     * are the sender's own words.
+     *
+     * System lines are never pushed. "Your delivery partner changed" is
+     * context for somebody who opens the chat, not a reason to buzz a phone.
+     */
+    public function chatMessage(Order $order, OrderMessage $message): void
+    {
+        if ($message->sender === ChatSender::System) {
+            return;
+        }
+
+        $data = [
+            'type' => 'order.chat',
+            'order_id' => (string) $order->id,
+            'message_id' => (string) $message->id,
+        ];
+
+        if ($message->sender === ChatSender::Rider) {
+            $this->push->toUser(
+                $order->customer,
+                PushService::CUSTOMER,
+                $message->quick_reply === null
+                    ? 'push.chat.from_rider'
+                    : 'push.chat.quick.rider.'.$message->quick_reply,
+                ['rider' => $order->rider?->full_name ?? '', 'message' => $message->body],
+                $data,
+            );
+
+            return;
+        }
+
+        /*
+         * The rider's end. Titled with whoever is taking the delivery rather
+         * than the account holder — the same person the delivery card names,
+         * so a rider is not told "Anand" wrote while the card says "Lakshmi".
+         */
+        $this->push->toUser(
+            $order->rider?->user,
+            PushService::RIDER,
+            $message->quick_reply === null
+                ? 'push.chat.from_customer'
+                : 'push.chat.quick.customer.'.$message->quick_reply,
+            ['name' => $this->chatFirstName($order), 'message' => $message->body],
+            $data,
+        );
+    }
+
+    /**
+     * A first name for a notification title.
+     *
+     * The delivery contact, then the account holder, then a plain word — a
+     * title reading "null" on a lock screen is worse than one reading
+     * "Customer".
+     */
+    private function chatFirstName(Order $order): string
+    {
+        $full = trim((string) ($order->delivery_contact_name ?: $order->customer?->name));
+
+        if ($full === '') {
+            return 'Customer';
+        }
+
+        return explode(' ', $full)[0];
     }
 }

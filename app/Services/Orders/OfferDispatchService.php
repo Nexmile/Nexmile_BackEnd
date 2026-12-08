@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\Rider;
 use App\Models\RiderOffer;
 use Illuminate\Support\Facades\DB;
+use App\Services\Chat\OrderChatService;
 use App\Services\Discovery\NearbyMerchantService;
 use App\Services\LiveState\RiderLocationService;
 use App\Services\Push\OrderNotifier;
@@ -410,6 +411,13 @@ class OfferDispatchService
         }
 
         $order->refresh();
+
+        /*
+         * If this order already carried a conversation with a different rider,
+         * tell the customer their delivery partner changed. Silent when there
+         * was nothing to explain.
+         */
+        app(OrderChatService::class)->riderChangedIfNeeded($order);
 
         $offer->forceFill([
             'status' => OfferStatus::Accepted->value,

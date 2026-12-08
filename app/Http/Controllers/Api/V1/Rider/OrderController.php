@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Rider;
 
+use App\Enums\ChatSender;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RiderOrderResource;
 use App\Models\Order;
@@ -52,8 +53,11 @@ class OrderController extends Controller
             'per_page' => ['sometimes', 'integer', 'between:1,50'],
         ]);
 
-        $orders = $this->rider($request)->orders()
+        $rider = $this->rider($request);
+
+        $orders = $rider->orders()
             ->with(['merchant', 'items'])
+            ->withCount($this->unreadChatCount($rider))
             ->when($filters['active'] ?? false, fn ($q) => $q->active())
             ->latest('assigned_at')
             ->paginate($filters['per_page'] ?? 20);
@@ -293,7 +297,30 @@ class OrderController extends Controller
      */
     protected function assigned(Request $request, int $order, array $with = ['merchant', 'items']): Order
     {
-        return $this->rider($request)->orders()->with($with)->findOrFail($order);
+        $rider = $this->rider($request);
+
+        return $rider->orders()
+            ->with($with)
+            ->withCount($this->unreadChatCount($rider))
+            ->findOrFail($order);
+    }
+
+    /**
+     * The customer's unread messages in this rider's own thread.
+     *
+     * A `withCount` rather than a count per row: the order list paginates to
+     * fifty, and a query each to draw a badge is forty-nine too many. Scoped to
+     * this rider because an order they took over still holds the previous
+     * rider's thread, and those messages were not written to them.
+     *
+     * @return array<string, \Closure>
+     */
+    protected function unreadChatCount(Rider $rider): array
+    {
+        return ['messages as chat_unread_count' => fn ($query) => $query
+            ->where('rider_id', $rider->id)
+            ->where('sender', ChatSender::Customer->value)
+            ->whereNull('read_at')];
     }
 
     protected function rider(Request $request): Rider
