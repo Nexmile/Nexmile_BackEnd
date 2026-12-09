@@ -644,9 +644,53 @@ class PushNotificationTest extends TestCase
 
         preg_match_all("/'(push\.[a-z_.]+)'/", $source, $matches);
 
-        $keys = array_unique($matches[1]);
+        $literals = array_unique($matches[1]);
 
-        $this->assertNotEmpty($keys, 'no notification keys found — has the notifier changed shape?');
+        $this->assertNotEmpty($literals, 'no notification keys found — has the notifier changed shape?');
+
+        /*
+         * Some keys are finished by a value rather than written out.
+         *
+         * Order chat sends 'push.chat.quick.rider.'.$code, because the code is
+         * the message — a rider taps `arrived` and the wording is looked up in
+         * whatever language the *reader* has set. Writing all ten out here
+         * would put the list of codes in a third place after the config and
+         * the language files, and three copies of one list is three chances
+         * for it to drift.
+         *
+         * So a literal ending in a dot is read as a prefix and expanded over
+         * whatever English holds beneath it. That checks more than it did
+         * before rather than less: every code gets the same assertion the
+         * fixed keys get, and a prefix with nothing under it fails outright —
+         * which is what a typo in the prefix looks like.
+         */
+        $english = require base_path('lang/en/push.php');
+
+        $keys = [];
+
+        foreach ($literals as $literal) {
+            if (! str_ends_with($literal, '.')) {
+                $keys[] = $literal;
+
+                continue;
+            }
+
+            $path = rtrim(substr($literal, strlen('push.')), '.');
+            $children = data_get($english, $path);
+
+            $this->assertIsArray(
+                $children,
+                "{$literal} is built at runtime but English holds nothing under it",
+            );
+            $this->assertNotEmpty(
+                $children,
+                "{$literal} is built at runtime but English holds nothing under it",
+            );
+
+            foreach (array_keys($children) as $child) {
+                $keys[] = $literal.$child;
+            }
+        }
 
         foreach ($keys as $key) {
             foreach (['title', 'body'] as $part) {

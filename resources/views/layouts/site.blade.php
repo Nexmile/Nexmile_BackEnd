@@ -241,7 +241,7 @@
             @endif
         </span>
 
-        @foreach (['terms', 'privacy', 'refunds'] as $document)
+        @foreach (['terms', 'privacy', 'refunds', 'delete-account'] as $document)
             <a href="{{ route($document) }}" class="hover:text-brand-green">
                 {{ config("legal.documents.{$document}.title") }}
             </a>

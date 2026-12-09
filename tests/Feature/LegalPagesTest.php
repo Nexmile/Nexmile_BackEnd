@@ -15,7 +15,7 @@ class LegalPagesTest extends TestCase
 {
     public function test_all_three_documents_are_public(): void
     {
-        foreach (['terms', 'privacy', 'refunds'] as $document) {
+        foreach (['terms', 'privacy', 'refunds', 'delete-account'] as $document) {
             // No sign-in: a payment provider's reviewer is not a customer.
             $this->get("/{$document}")
                 ->assertOk()

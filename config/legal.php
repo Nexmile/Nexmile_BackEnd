@@ -304,5 +304,80 @@ return [
                 ],
             ],
         ],
+
+        /*
+         * Account deletion, as a public page.
+         *
+         * Google Play requires two things: that a person can delete their
+         * account from inside the app, and that there is a **web page** where
+         * they can ask for it without installing anything. The second is what
+         * this is — somebody who has already uninstalled, or lost the phone, or
+         * never had the app and only ordered through somebody else's, has no
+         * in-app route left.
+         *
+         * Written to say what actually happens, including what is kept. "Delete
+         * my account" reads as "erase everything about me", and for records of
+         * money that moved, that is neither what happens nor what the law
+         * permits. A page that implied otherwise would be a promise nobody
+         * could keep.
+         */
+        'delete-account' => [
+            'title' => 'Delete your Nexmile account',
+            'meta' => 'How to close your Nexmile account, and what happens to your information.',
+            'updated' => '9 December 2026',
+            'intro' => 'You can close your account from inside the app, or ask us to close it for you using the details below. This page explains exactly what is removed and what has to be kept.',
+            'sections' => [
+                [
+                    'heading' => 'From inside the app',
+                    'body' => [
+                        'Customer app: open Profile, then Account, then Delete account.',
+                        'Delivery partner app: open Profile, then Account, then Delete account.',
+                        'Your account closes immediately and every device is signed out.',
+                    ],
+                ],
+                [
+                    'heading' => 'If you no longer have the app',
+                    'body' => [
+                        'Email us from the address on your account, or send us the mobile number you signed in with, and ask us to close it. Our contact details are at the bottom of this page.',
+                        'We will ask you to confirm one thing only you would know — a recent order, for example — because somebody else asking us to delete your account is the thing this check exists to prevent.',
+                        'We action requests within 7 working days and write back when it is done.',
+                    ],
+                ],
+                [
+                    'heading' => 'When we cannot close it straight away',
+                    'body' => [
+                        'While an order is on its way, for the few minutes until it arrives. There is food in transit and somebody at the door.',
+                        'For delivery partners, while you are carrying a delivery, or while we still owe you money. We pay you first and close the account second — deleting the account a payout is calculated against is how earnings quietly disappear.',
+                        'The app tells you which of these applies, and the restriction lifts on its own.',
+                    ],
+                ],
+                [
+                    'heading' => 'What is deleted',
+                    'body' => [
+                        'Your profile: name, email address, mobile number and profile photo.',
+                        'Your saved addresses and delivery instructions.',
+                        'Your cart, your saved preferences and your notification settings.',
+                        'Every signed-in session, immediately.',
+                        'Your account can no longer be signed into, and you will receive no further messages from us.',
+                    ],
+                ],
+                [
+                    'heading' => 'What we have to keep, and why',
+                    'body' => [
+                        'Records of orders and payments, including invoices. Indian tax law requires these to be kept for several years, and they describe money that actually moved. They are no longer linked to a usable account.',
+                        'For delivery partners, identity, licence and bank documents already verified, together with settlement statements. These are the evidence behind payments made to you, and they are what we would be asked for in an audit.',
+                        'Any wallet balance left on a closed account is forfeited. The balance can only be spent on Nexmile orders and cannot be paid out to a bank account, so the app shows you the amount and asks you to confirm before closing. Spend it first if you would rather not lose it.',
+                        'Retention periods for each of these are set out in our Privacy Policy.',
+                    ],
+                ],
+                [
+                    'heading' => 'Deleting some of your data without closing the account',
+                    'body' => [
+                        'You can remove your profile photo and your saved addresses from the app at any time, and keep the account.',
+                        'If you want something specific removed rather than the whole account, write to us and say what. We will do it where no legal or accounting duty requires us to keep it, and tell you plainly where one does.',
+                    ],
+                ],
+            ],
+        ],
     ],
 ];
