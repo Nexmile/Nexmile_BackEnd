@@ -6,7 +6,6 @@ Both apps need this before the Play Store will take them, and the rules differ
 by role: a customer waiting on dinner and a rider owed a week's wages are not
 the same situation.
 
-
 Google Play requires that a person can delete their account from inside the
 app, and that there is a **public web page** where they can ask for it without
 installing anything. Both exist: the endpoints below, and
