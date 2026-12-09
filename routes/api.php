@@ -99,6 +99,15 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('profile', [ProfileController::class, 'show'])->name('profile.show');
         Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
+        /*
+         * Closing an account, which Google Play requires be possible from
+         * inside the app.
+         *
+         * `closure` is asked first, so the settings screen can say why the
+         * button is unavailable instead of explaining it after somebody has
+         * tapped it and braced themselves.
+         */
+        Route::get('profile/closure', [ProfileController::class, 'closureState'])->name('profile.closure');
         Route::delete('profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
         // A profile picture. POST to set or replace, DELETE to go back to

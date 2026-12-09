@@ -86,7 +86,7 @@
     </div>
 
     <nav class="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-        @foreach (['terms', 'privacy', 'refunds'] as $slug)
+        @foreach (['terms', 'privacy', 'refunds', 'delete-account'] as $slug)
             @if ($slug !== $current)
                 <a href="{{ route($slug) }}" class="text-brand-green hover:underline">
                     {{ config("legal.documents.{$slug}.title") }}

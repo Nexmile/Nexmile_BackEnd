@@ -55,8 +55,13 @@ foreach ([
  * Terms, privacy and refunds. Razorpay will not activate live payments until
  * all three are publicly reachable, and a customer is entitled to read them
  * before they order.
+ *
+ * `delete-account` is here for Google Play, which wants a web page where
+ * somebody can ask for their account to be closed without installing anything.
+ * Whoever has already uninstalled, or lost the phone, has no in-app route left
+ * — which is the whole point of requiring a URL rather than a screen.
  */
-foreach (['terms', 'privacy', 'refunds'] as $document) {
+foreach (['terms', 'privacy', 'refunds', 'delete-account'] as $document) {
     Route::get($document, [PageController::class, 'legal'])
         ->defaults('document', $document)
         ->name($document);

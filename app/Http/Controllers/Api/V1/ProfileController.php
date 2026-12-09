@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\Accounts\AccountClosureService;
 use App\Services\Media\ImageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -141,21 +142,75 @@ class ProfileController extends Controller
      * Soft delete, so past orders, invoices and settlement records stay intact
      * for tax and accounting purposes. All sessions are revoked.
      */
-    public function destroy(Request $request): JsonResponse
+    public function destroy(Request $request, AccountClosureService $closure): JsonResponse
     {
         $user = $request->user();
 
-        // A merchant with a live storefront cannot vanish mid-service.
-        if ($user->role === UserRole::Merchant && $user->merchant?->is_accepting_orders) {
+        $blockers = $closure->blockers($user);
+
+        if ($blockers !== []) {
+            /*
+             * 422 for the merchant storefront rule, 409 for everything else.
+             *
+             * The storefront rule answered 422 from before any of this existed
+             * and is pinned by a test; the rest are conflicts with the current
+             * state of an order or a payout, which is what 409 means. No app
+             * reaches both — the paths are role-specific.
+             */
+            $status = count($blockers) === 1 && $blockers[0]['code'] === 'STOREFRONT_OPEN' ? 422 : 409;
+
             return response()->json([
-                'message' => 'Stop accepting orders before closing your account.',
-            ], 422);
+                // Shown as it is. The sentences carry amounts an app cannot
+                // word for itself.
+                'message' => $blockers[0]['message'],
+                'blockers' => $blockers,
+            ], $status);
         }
 
-        $user->tokens()->delete();
-        $user->delete();
+        $forfeited = $closure->forfeitedBalance($user);
 
-        return response()->json(['message' => 'Your account has been closed.']);
+        $closure->close($user);
+
+        return response()->json([
+            'message' => 'Your account has been closed.',
+            // Named so the app can say what was given up, on the screen that
+            // confirms it rather than in a support ticket a week later.
+            'forfeited_wallet_balance' => $forfeited,
+        ]);
+    }
+
+    /**
+     * Can this account be closed?
+     *
+     * Asked before the button is offered, so the reason appears on the settings
+     * screen rather than after somebody has tapped "delete my account" and
+     * steeled themselves for it.
+     *
+     * `forfeited_wallet_balance` is what closing gives up. The balance is
+     * closed-loop and cannot be withdrawn, so it is never a reason to refuse —
+     * but it is a number worth putting in front of somebody first.
+     */
+    public function closureState(Request $request, AccountClosureService $closure): JsonResponse
+    {
+        $user = $request->user();
+        $blockers = $closure->blockers($user);
+
+        return response()->json([
+            'data' => [
+                'can_close' => $blockers === [],
+                'blockers' => $blockers,
+                'forfeited_wallet_balance' => $closure->forfeitedBalance($user),
+                /*
+                 * Said out loud because "delete my account" reads as "erase
+                 * everything about me", and that is not what happens — nor what
+                 * the law allows for records of money that moved.
+                 */
+                'retained' => [
+                    'Past orders and invoices, for tax and accounting.',
+                    'Identity and bank documents already verified, for as long as the privacy policy states.',
+                ],
+            ],
+        ]);
     }
 
     /**
