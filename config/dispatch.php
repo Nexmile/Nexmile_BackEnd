@@ -23,6 +23,12 @@ return [
      * looking at it. Check `php artisan queue:work` is running under
      * systemd before switching this, and see docs/DISPATCH.md.
      */
+    /*
+     * This is the default, not the whole answer. A single restaurant can be
+     * moved with `nexmile:dispatch-mode`, which is how push dispatch should
+     * be rolled out: one kitchen, a day of real deliveries, then wider.
+     * `merchants.dispatch_mode` holds the override and null means follow this.
+     */
     'mode' => env('DISPATCH_MODE', 'board'),
 
     /*

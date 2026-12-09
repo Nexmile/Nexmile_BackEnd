@@ -65,10 +65,29 @@ class OfferDispatchService
         protected RiderPayoutService $payouts,
     ) {}
 
-    /** Is offer dispatch the configured mode? */
-    public function enabled(): bool
+    /**
+     * Is offer dispatch the mode for this order?
+     *
+     * Per merchant, falling back to `dispatch.mode` for the rest. The first
+     * switch to push is a bet on a mechanism that has never run on real
+     * orders, and a system-wide setting makes that bet all at once; a column
+     * on the merchant makes it one restaurant, watched for a day, then wider.
+     *
+     * Asked without an order it answers for the system, which is what the ops
+     * view wants — "what happens by default here", not "what happened to that
+     * order".
+     */
+    public function enabled(?Order $order = null): bool
     {
-        return config('dispatch.mode') === 'push';
+        /*
+         * Null on the merchant means follow the global setting, so a merchant
+         * never has to be re-pointed when DISPATCH_MODE finally changes for
+         * everybody. An explicit 'board' is different from null: it holds one
+         * restaurant back after the rest have moved over.
+         */
+        $mode = $order?->merchant?->dispatch_mode ?? config('dispatch.mode');
+
+        return $mode === 'push';
     }
 
     /**
@@ -112,7 +131,7 @@ class OfferDispatchService
          * this one field in both modes, which is the only way they can be
          * written once.
          */
-        if (! $this->enabled()) {
+        if (! $this->enabled($order)) {
             return;
         }
 
@@ -539,7 +558,7 @@ class OfferDispatchService
      */
     public function redispatch(Order $order): void
     {
-        if (! $this->enabled()) {
+        if (! $this->enabled($order)) {
             return;
         }
 

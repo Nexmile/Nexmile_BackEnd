@@ -6,6 +6,7 @@ use App\Enums\DispatchStatus;
 use App\Enums\OrderStatus;
 use App\Enums\RiderStatus;
 use App\Http\Controllers\Controller;
+use App\Models\Merchant;
 use App\Models\Order;
 use App\Models\Rider;
 use App\Services\Orders\OfferDispatchService;
@@ -53,7 +54,7 @@ class DispatchController extends Controller
         $budget = array_sum(array_column($waves, 'seconds')) + 60;
 
         $orders = Order::query()
-            ->with(['merchant:id,business_name,business_phone,city', 'items'])
+            ->with(['merchant:id,business_name,business_phone,city,dispatch_mode', 'items'])
             ->whereNull('rider_id')
             ->whereNotIn('status', Order::finishedStatuses())
             ->where(fn ($q) => $q
@@ -77,13 +78,30 @@ class DispatchController extends Controller
                 'gave_up_at' => $order->dispatch_failed_at,
                 'restaurant' => $order->merchant?->business_name,
                 'restaurant_phone' => $order->merchant?->business_phone,
+
+                /*
+                 * This order's mode, not the system's. Since dispatch can be
+                 * switched on one restaurant at a time, "stuck searching" has
+                 * two different meanings: on push it points at the queue
+                 * worker, and on board it means no rider has picked the order
+                 * up yet, which is not a fault at all. Reading the system
+                 * setting here would send somebody to restart a worker that
+                 * was never involved.
+                 */
+                'dispatch_mode' => $order->merchant?->dispatch_mode ?? config('dispatch.mode'),
                 'area' => $order->delivery_city,
                 'riders_asked' => $order->offers()->count(),
                 'order_value' => (float) $order->grand_total,
             ])->all(),
 
             'meta' => [
+                /*
+                 * The default, for every restaurant not set individually.
+                 * Each order above carries its own, which is the one that
+                 * explains what happened to it.
+                 */
                 'dispatch_mode' => config('dispatch.mode'),
+                'merchants_set_individually' => Merchant::whereNotNull('dispatch_mode')->count(),
                 'wave_budget_seconds' => $budget,
                 /*
                  * Said out loud, because an empty rider pool and a dead queue

@@ -51,6 +51,12 @@ class Merchant extends Model
          * commission_rate is deliberately absent — it is a contract term, not
          * a merchant preference, and must never be settable by the account it
          * charges.
+         *
+         * dispatch_mode is absent for the same reason in the other direction:
+         * it decides how riders are found for this restaurant's orders, which
+         * is an operations decision about our own rollout. A restaurant that
+         * could switch itself to push would be running an experiment on
+         * riders nobody chose to include. Set it with nexmile:dispatch-mode.
          */
         'service_category',
         'description',

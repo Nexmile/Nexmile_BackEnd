@@ -1103,4 +1103,138 @@ class OfferDispatchTest extends DispatchTest
             'rider_id' => $other->id,
         ])->assertStatus(422);
     }
+
+    // ------------------------------------------- one restaurant at a time
+
+    public function test_a_restaurant_set_to_the_board_is_held_back_while_everybody_else_is_on_push(): void
+    {
+        /*
+         * The rollout, run backwards. Push dispatch is on for the system and
+         * this one kitchen is not ready — a restaurant whose staff have not
+         * been shown the flow yet, or one that asked to wait. It must keep
+         * working exactly as before: the order appears on the board and no
+         * phone rings.
+         */
+        $this->withDevice($this->rider());
+
+        $sender = $this->recordingSender();
+
+        $shop = $this->restaurant();
+        $shop->forceFill(['dispatch_mode' => 'board'])->save();
+
+        $order = $this->acceptedOrder($shop);
+
+        $this->assertSame(
+            0,
+            RiderOffer::where('order_id', $order->id)->count(),
+            'a restaurant held on the board still rang riders',
+        );
+
+        $this->assertNull($this->payloadOfType($sender, 'ORDER_OFFER'));
+    }
+
+    public function test_a_restaurant_set_to_push_rings_riders_while_the_rest_are_on_the_board(): void
+    {
+        /*
+         * The rollout itself, and the reason this column exists: the first
+         * day of push dispatch is one kitchen and two riders, not a city.
+         */
+        config(['dispatch.mode' => 'board']);
+
+        $rider = $this->withDevice($this->rider());
+
+        $sender = $this->recordingSender();
+
+        $shop = $this->restaurant();
+        $shop->forceFill(['dispatch_mode' => 'push'])->save();
+
+        $order = $this->acceptedOrder($shop);
+
+        $this->assertSame(
+            [$rider->id],
+            RiderOffer::where('order_id', $order->id)->pluck('rider_id')->all(),
+        );
+
+        $card = $this->payloadOfType($sender, 'ORDER_OFFER');
+
+        $this->assertNotNull($card, 'the restaurant chosen for push did not ring anybody');
+        $this->assertSame((string) $order->id, $card['order_id']);
+    }
+
+    public function test_a_restaurant_with_no_setting_of_its_own_follows_the_system(): void
+    {
+        /*
+         * Null is not 'board'. Every restaurant starts null, and the day
+         * DISPATCH_MODE finally changes for everybody, none of them should
+         * need touching — so null has to mean "follow", not a value.
+         */
+        config(['dispatch.mode' => 'board']);
+
+        $this->withDevice($this->rider());
+
+        $shop = $this->restaurant();
+        $this->assertNull($shop->dispatch_mode);
+
+        $order = $this->acceptedOrder($shop);
+
+        $this->assertSame(0, RiderOffer::where('order_id', $order->id)->count());
+
+        config(['dispatch.mode' => 'push']);
+
+        $other = $this->acceptedOrder($this->restaurant());
+
+        $this->assertGreaterThan(0, RiderOffer::where('order_id', $other->id)->count());
+    }
+
+    public function test_a_held_back_restaurant_is_not_pushed_on_a_handback_either(): void
+    {
+        /*
+         * redispatch is the other door into the same mechanism — a rider
+         * hands the order back and the hunt starts again. A restaurant on the
+         * board would otherwise be on the board until the first handback and
+         * on push for ever after, which is the kind of rule that only shows
+         * itself during a dinner rush.
+         */
+        $this->withDevice($this->rider());
+
+        $shop = $this->restaurant();
+        $shop->forceFill(['dispatch_mode' => 'board'])->save();
+
+        $order = $this->acceptedOrder($shop);
+
+        app(OfferDispatchService::class)->redispatch($order->fresh());
+
+        $this->assertSame(0, RiderOffer::where('order_id', $order->id)->count());
+    }
+
+    public function test_ops_sees_the_mode_that_applies_to_each_stranded_order(): void
+    {
+        /*
+         * "Stuck searching" means two different things now. On push it points
+         * at the queue worker; on the board it means nobody has picked the
+         * order up yet, which is not a fault. Reading the system setting
+         * would send somebody to restart a worker that was never involved.
+         */
+        config(['dispatch.mode' => 'push']);
+
+        $shop = $this->restaurant();
+        $shop->forceFill(['dispatch_mode' => 'board'])->save();
+
+        $order = $this->acceptedOrder($shop);
+
+        $order->forceFill([
+            'dispatch_status' => DispatchStatus::NoRiderFound->value,
+        ])->save();
+
+        Sanctum::actingAs($this->admin());
+
+        $response = $this->getJson('/api/v1/admin/dispatch/stranded')->assertOk();
+
+        $row = collect($response->json('data'))->firstWhere('id', $order->id);
+
+        $this->assertNotNull($row, 'the stranded order was not listed');
+        $this->assertSame('board', $row['dispatch_mode']);
+        $this->assertSame('push', $response->json('meta.dispatch_mode'));
+        $this->assertSame(1, $response->json('meta.merchants_set_individually'));
+    }
 }

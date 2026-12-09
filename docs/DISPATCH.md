@@ -85,6 +85,9 @@ question it answers.
 
 Set by `DISPATCH_MODE`. Both are implemented; the board is the default.
 
+**And per restaurant**, which is how push should actually be switched on — see
+[One restaurant at a time](#one-restaurant-at-a-time) below.
+
 ### Board (`DISPATCH_MODE=board`)
 
 Ready orders appear on a **list that nearby on-duty riders poll**, and the
@@ -230,6 +233,45 @@ cancelled and its rider gets a data message of its own:
 
 Sent rather than left to expire, because twenty-nine seconds of ringtone for an
 order that is already gone is how a rider learns to ignore the sound.
+
+### One restaurant at a time
+
+`DISPATCH_MODE` is the **default**, not the whole answer. A single restaurant
+can be moved on its own, and that is how push should be switched on: one
+kitchen, a day of real deliveries, then wider. Flipping the environment
+variable is a bet on a mechanism that has never run on a real order, placed on
+every restaurant at once.
+
+```bash
+php artisan nexmile:dispatch-mode                       # what is set, and the default
+php artisan nexmile:dispatch-mode "Nowsin" push         # this one restaurant rings riders
+php artisan nexmile:dispatch-mode 14 board              # hold this one back
+php artisan nexmile:dispatch-mode 14 default            # follow DISPATCH_MODE again
+```
+
+Held in `merchants.dispatch_mode`, and **null means follow `DISPATCH_MODE`**.
+That distinction carries the whole design: a column defaulting to `'board'`
+would pin every existing restaurant to the board, and the day `DISPATCH_MODE`
+finally changed for everybody it would appear to do nothing at all. An explicit
+`'board'` is a different statement — it holds one restaurant back *after* the
+rest have moved over.
+
+`dispatch_mode` is deliberately **not fillable**, so the merchant profile
+endpoint cannot write it. A restaurant that could switch itself to push would
+be running an experiment on riders nobody chose to include. It is an operations
+decision and the command is the only way in.
+
+Both doors into dispatch respect it — the first hunt when the kitchen accepts,
+and the re-hunt after a rider hands the order back. A restaurant that was on
+the board until its first handback and on push ever after would be the kind of
+rule that only shows itself during a dinner rush.
+
+Ops sees the mode **per order** in `GET /v1/admin/dispatch/stranded`, not just
+the system setting, because "stuck searching" now means two different things.
+On push it points at the queue worker; on the board it means nobody has picked
+the order up yet, which is not a fault at all. Reading the system setting there
+would send somebody to restart a worker that was never involved.
+
 ## Guards
 
 **A rider is never offered their own order.** Filtered out of the board *and*
