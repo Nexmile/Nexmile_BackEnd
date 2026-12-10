@@ -62,6 +62,12 @@ class AdminMerchandisingTest extends TestCase
 
     public function test_an_admin_can_add_a_banner_and_it_reaches_the_customer_app(): void
     {
+        // The collection has to exist, because a banner pointing at one that
+        // does not is now refused. That rule is the whole reason this line
+        // was added: all six banners on production were created through this
+        // form with action_value set to the literal string "none".
+        Collection::create(['slug' => 'under-250', 'title' => 'Meals under 250']);
+
         $this->actingAs($this->admin())
             ->post('/admin/home-screen/banners', [
                 'image' => $this->image(),
@@ -423,6 +429,144 @@ class AdminMerchandisingTest extends TestCase
         $this->actingAs($this->admin())
             ->delete("/admin/home-screen/banners/{$banner->id}")
             ->assertRedirect();
+
+        $this->assertSame(0, Banner::count());
+    }
+
+    public function test_a_banner_cannot_point_at_a_restaurant_that_does_not_exist(): void
+    {
+        /*
+         * The exact shape of the live bug: action_type=restaurant with
+         * action_value='none'. The old rule was string|max:255, and "none"
+         * is a perfectly good string, so six of these reached production and
+         * every tap on the home carousel went nowhere.
+         */
+        $this->actingAs($this->admin())
+            ->post('/admin/home-screen/banners', [
+                'image' => $this->image(),
+                'alt_text' => 'Order from our newest kitchen',
+                'action_type' => 'restaurant',
+                'action_value' => 'none',
+            ])
+            ->assertSessionHasErrors('action_value');
+
+        $this->assertSame(0, Banner::count());
+    }
+
+    public function test_a_banner_cannot_point_at_a_collection_that_does_not_exist(): void
+    {
+        $this->actingAs($this->admin())
+            ->post('/admin/home-screen/banners', [
+                'image' => $this->image(),
+                'alt_text' => 'Everything under 250 rupees',
+                'action_type' => 'collection',
+                'action_value' => 'none',
+            ])
+            ->assertSessionHasErrors('action_value');
+
+        $this->assertSame(0, Banner::count());
+    }
+
+    public function test_a_banner_cannot_point_at_a_cuisine_that_does_not_exist(): void
+    {
+        $this->actingAs($this->admin())
+            ->post('/admin/home-screen/banners', [
+                'image' => $this->image(),
+                'alt_text' => 'Biryani week starts today',
+                'action_type' => 'cuisine',
+                'action_value' => 'none',
+            ])
+            ->assertSessionHasErrors('action_value');
+
+        $this->assertSame(0, Banner::count());
+    }
+
+    public function test_a_real_restaurant_id_is_accepted(): void
+    {
+        // The positive case, so the rule is not simply refusing everything.
+        $merchant = $this->restaurant('Hotel Banner Test');
+
+        $this->actingAs($this->admin())
+            ->post('/admin/home-screen/banners', [
+                'image' => $this->image(),
+                'alt_text' => 'Order from Hotel Vasanth tonight',
+                'action_type' => 'restaurant',
+                'action_value' => (string) $merchant->id,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame((string) $merchant->id, Banner::sole()->action_value);
+    }
+
+    public function test_a_cuisine_action_is_a_slug_not_an_id(): void
+    {
+        /*
+         * The app receives a cuisine action as a slug, because that is what
+         * the home screen already hands it — see docs/HOME_SCREEN_V2.md. An
+         * id here would validate against the wrong column and produce a tap
+         * the app cannot resolve.
+         */
+        $cuisine = Cuisine::create(['name' => 'Biryani', 'slug' => 'biryani']);
+
+        $this->actingAs($this->admin())
+            ->post('/admin/home-screen/banners', [
+                'image' => $this->image(),
+                'alt_text' => 'Biryani week starts today',
+                'action_type' => 'cuisine',
+                'action_value' => (string) $cuisine->id,
+            ])
+            ->assertSessionHasErrors('action_value');
+
+        $this->actingAs($this->admin())
+            ->post('/admin/home-screen/banners', [
+                'image' => $this->image(),
+                'alt_text' => 'Biryani week starts today',
+                'action_type' => 'cuisine',
+                'action_value' => 'biryani',
+            ])
+            ->assertRedirect();
+    }
+
+    public function test_a_link_banner_must_be_https(): void
+    {
+        // Rendered full-bleed to every customer, so a plain http:// target
+        // is a downgrade nobody consented to.
+        $this->actingAs($this->admin())
+            ->post('/admin/home-screen/banners', [
+                'image' => $this->image(),
+                'alt_text' => 'Read about our rider fund',
+                'action_type' => 'url',
+                'action_value' => 'http://nexmile.in/riders',
+            ])
+            ->assertSessionHasErrors('action_value');
+
+        $this->actingAs($this->admin())
+            ->post('/admin/home-screen/banners', [
+                'image' => $this->image(),
+                'alt_text' => 'Read about our rider fund',
+                'action_type' => 'url',
+                'action_value' => 'https://nexmile.in/riders',
+            ])
+            ->assertRedirect();
+    }
+
+    public function test_alt_text_has_to_be_words(): void
+    {
+        /*
+         * All six live banners have alt_text of a single hyphen, which passed
+         * `required` and tells a blind customer nothing. Somebody typed the
+         * shortest thing that satisfied the form, which is what a `required`
+         * rule on its own asks for.
+         */
+        foreach (['-', '...', '   .  ', '--'] as $useless) {
+            $this->actingAs($this->admin())
+                ->post('/admin/home-screen/banners', [
+                    'image' => $this->image(),
+                    'alt_text' => $useless,
+                    'action_type' => 'none',
+                ])
+                ->assertSessionHasErrors('alt_text');
+        }
 
         $this->assertSame(0, Banner::count());
     }
