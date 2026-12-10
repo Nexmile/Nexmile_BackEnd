@@ -60,6 +60,44 @@ return [
             'report' => false,
         ],
 
+        /*
+         * Customer-facing imagery: dish photos, storefront pictures, banners,
+         * cuisine tiles. Readable without a signature, so a phone and a CDN
+         * can cache it.
+         *
+         * Separate from the `s3` disk above on purpose, and not merely a
+         * different prefix in the same bucket. The bucket above holds Aadhaar
+         * and PAN scans, photographs of customers' front doors and their
+         * profile photos; the only safe way to publish food photography is a
+         * bucket that cannot contain any of those. See config/media.php.
+         *
+         * MEDIA_PUBLIC_BUCKET unset means this disk is not configured, and
+         * ImageService falls back to the private disk for everything — which
+         * is how this code ships before the bucket exists.
+         */
+        's3_public' => [
+            'driver' => 's3',
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'region' => env('AWS_DEFAULT_REGION'),
+            'bucket' => env('MEDIA_PUBLIC_BUCKET'),
+
+            /*
+             * The CDN in front of the bucket. Set this to the CloudFront
+             * domain and every URL the API returns changes with it, because
+             * ImageService asks the disk for the URL rather than building one.
+             *
+             * Left unset, Flysystem falls back to the bucket's own S3 URL,
+             * which still works and is still cacheable — just without edge
+             * locations.
+             */
+            'url' => env('MEDIA_PUBLIC_URL'),
+            'visibility' => 'public',
+            'throw' => false,
+            'report' => false,
+        ],
+
+
     ],
 
     /*

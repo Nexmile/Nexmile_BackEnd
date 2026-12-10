@@ -9,10 +9,19 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
- * Photos that customers see: dish images, storefront logos and banners.
+ * Every image on the platform, stored and served through one class.
  *
- * Stored on a private disk and read through signed URLs, the same as KYC
- * documents — see config/media.php for why.
+ * Two disks, chosen from the first segment of the path and never by the
+ * caller:
+ *
+ *   public  food photography — dish images, storefront pictures, banners,
+ *           cuisine tiles. Plain, stable URLs a phone and a CDN can cache.
+ *   private everything else — a photograph of a customer's front door, their
+ *           profile photo. Signed, expiring URLs.
+ *
+ * `media.public_prefixes` is an allowlist and the default is deny, because
+ * this one class handles both and the consequence of getting it the wrong way
+ * round is publishing where a named customer lives.
  */
 class ImageService
 {
@@ -73,7 +82,10 @@ class ImageService
          * the record pointing at nothing and reporting success, which is how
          * banners reached the app with a null image_url and no error anywhere.
          */
-        $written = Storage::disk($this->disk())->put($path, $optimised['contents'], 'private');
+        $public = $this->isPublic($path);
+
+        $written = Storage::disk($public ? $this->publicDisk() : $this->disk())
+            ->put($path, $optimised['contents'], $public ? 'public' : 'private');
 
         if ($written === false) {
             throw new RuntimeException("Could not store the uploaded file in {$directory}.");
@@ -118,6 +130,15 @@ class ImageService
     {
         if ($path === null || $path === '') {
             return null;
+        }
+
+        /*
+         * A public object gets a plain, stable URL. That is the whole point:
+         * a signed URL carries a signature that changes every second, so the
+         * phone treats each one as a new image and downloads it again.
+         */
+        if ($this->isPublic($path)) {
+            return Storage::disk($this->publicDisk())->url($path);
         }
 
         return Storage::disk($this->disk())->temporaryUrl(
@@ -200,7 +221,42 @@ class ImageService
             return;
         }
 
-        rescue(fn () => Storage::disk($this->disk())->delete($path), report: true);
+        $disk = $this->isPublic($path) ? $this->publicDisk() : $this->disk();
+
+        rescue(fn () => Storage::disk($disk)->delete($path), report: true);
+    }
+
+    /**
+     * Whether this object belongs in the bucket anybody can read.
+     *
+     * Decided from the first segment of the path against an allowlist, in one
+     * place, so no call site chooses — see `media.public_prefixes` for why the
+     * default has to be deny.
+     *
+     * Returns false whenever the public bucket is not configured, which is
+     * what makes this code safe to deploy before the bucket exists: every
+     * object keeps going to the private disk and being signed, exactly as
+     * before.
+     */
+    public function isPublic(?string $path): bool
+    {
+        if ($path === null || $path === '' || ! $this->publicBucketConfigured()) {
+            return false;
+        }
+
+        $first = Str::before(ltrim($path, '/'), '/');
+
+        return in_array($first, (array) config('media.public_prefixes', []), true);
+    }
+
+    protected function publicBucketConfigured(): bool
+    {
+        return (bool) config('filesystems.disks.'.$this->publicDisk().'.bucket');
+    }
+
+    protected function publicDisk(): string
+    {
+        return (string) config('media.public_disk');
     }
 
     protected function disk(): string
