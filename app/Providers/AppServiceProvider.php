@@ -317,6 +317,18 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('chat', fn (Request $request) => Limit::perMinute(
             (int) config('chat.messages_per_minute')
         )->by((string) $request->user()?->id));
+
+        /*
+         * Banner impression and click counts.
+         *
+         * Deliberately loose. A customer moving quickly between screens is
+         * ordinary behaviour, and these calls carry nothing anybody is billed
+         * for — the limit is here to stop a looping app, not to police a
+         * person. Losing a count is cheaper than blocking a screen.
+         */
+        RateLimiter::for('promotions', fn (Request $request) => Limit::perMinute(
+            (int) config('promotions.rate_limit_per_minute')
+        )->by((string) $request->user()?->id));
     }
 
     /**
@@ -362,7 +374,11 @@ class AppServiceProvider extends ServiceProvider
 
                     // Speaking to the assistant and hearing it answer.
                     // Shared with the rider app one day; customer only today.
-                    'api/v1/speech'],
+                    'api/v1/speech',
+
+                    // Promoted placements: the banners a screen asks for, and
+                    // the two calls that count what was seen and tapped.
+                    'api/v1/promotions'],
             ],
             'rider' => [
                 'title' => 'Nexmile — Rider app',

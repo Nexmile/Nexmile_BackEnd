@@ -39,13 +39,43 @@
                              class="w-28 h-16 object-cover rounded-lg bg-white/5 shrink-0">
 
                         <div class="flex-1 min-w-[12rem]">
-                            <p class="text-sm text-gray-200">{{ $banner->alt_text }}</p>
+                            <p class="text-sm text-gray-200">
+                                {{ $banner->alt_text }}
+                                @if ($banner->is_sponsored)
+                                    <span class="ml-1 align-middle rounded px-1.5 py-0.5 text-[10px] font-bold
+                                                 uppercase tracking-wide bg-amber-400/15 text-amber-300">Sponsored</span>
+                                @endif
+                            </p>
                             <p class="mt-0.5 text-xs text-gray-500">
-                                Position {{ $banner->position }}
+                                <span class="font-mono text-gray-400">{{ $banner->placement->value }}</span>
+                                @if ($banner->cuisine)
+                                    &middot; {{ $banner->cuisine->name }} only
+                                @endif
+                                &middot; Position {{ $banner->position }}
                                 &middot; Taps to {{ $banner->action_type }}{{ $banner->action_value ? ': '.$banner->action_value : '' }}
                                 @if ($banner->starts_at || $banner->ends_at)
                                     &middot; {{ $banner->starts_at?->format('j M') ?? 'always' }}
                                     to {{ $banner->ends_at?->format('j M') ?? 'no end' }}
+                                @endif
+                            </p>
+
+                            @php
+                                $seen = (int) ($banner->impressions_week ?? 0);
+                                $taps = (int) ($banner->clicks_week ?? 0);
+                            @endphp
+
+                            {{-- The week, because a slot is sold by the week and
+                                 "what did my week do" is the only question asked
+                                 about it. A lifetime total flatters an old
+                                 banner and tells a new owner nothing. --}}
+                            <p class="mt-1 text-xs {{ $banner->merchant ? 'text-gray-300' : 'text-gray-600' }}">
+                                Last 7 days: {{ number_format($seen) }} seen
+                                &middot; {{ number_format($taps) }} tapped
+                                @if ($seen > 0)
+                                    &middot; {{ number_format($taps / $seen * 100, 1) }}%
+                                @endif
+                                @if ($banner->merchant)
+                                    &middot; paid for by {{ $banner->merchant->business_name }}
                                 @endif
                             </p>
                         </div>
@@ -131,7 +161,55 @@
                 <input id="position" name="position" type="number" min="0" value="0" class="{{ $input }}">
             </div>
 
-            <div class="flex items-end">
+            <div>
+                <label for="placement" class="{{ $label }}">Slot</label>
+                <select id="placement" name="placement" class="{{ $input }}">
+                    @foreach ($placements as $slot)
+                        <option value="{{ $slot->value }}" class="bg-black"
+                                @selected($slot->value === 'home_carousel')>{{ $slot->value }}</option>
+                    @endforeach
+                </select>
+                <p class="mt-1 text-xs text-gray-600">Which screen it appears on.</p>
+            </div>
+
+            <div>
+                <label for="cuisine_id" class="{{ $label }}">Only on this cuisine (optional)</label>
+                <select id="cuisine_id" name="cuisine_id" class="{{ $input }}">
+                    <option value="" class="bg-black">Every category screen</option>
+                    @foreach ($cuisines as $cuisine)
+                        <option value="{{ $cuisine->id }}" class="bg-black">{{ $cuisine->name }}</option>
+                    @endforeach
+                </select>
+                <p class="mt-1 text-xs text-gray-600">Ignored unless the slot is "category".</p>
+            </div>
+
+            <div>
+                <label for="merchant_id" class="{{ $label }}">Paid for by (optional)</label>
+                <select id="merchant_id" name="merchant_id" class="{{ $input }}">
+                    <option value="" class="bg-black">Nexmile's own</option>
+                    @foreach ($restaurants as $restaurant)
+                        <option value="{{ $restaurant->id }}" class="bg-black">{{ $restaurant->business_name }}</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <input id="is_sponsored" name="is_sponsored" type="checkbox" value="1"
+                       class="w-4 h-4 rounded border-white/20 bg-transparent">
+                <label for="is_sponsored" class="text-sm text-gray-300">
+                    Paid placement — show a <span class="font-semibold">Sponsored</span> label
+                </label>
+            </div>
+
+            {{-- Said here rather than in a policy document nobody opens at the
+                 moment they are creating the thing it governs. --}}
+            <p class="sm:col-span-2 text-xs text-amber-300/80">
+                Tick that box whenever money changed hands. Showing paid placement
+                without the label is an advertising-standards problem, not a
+                styling preference.
+            </p>
+
+            <div class="flex items-end sm:col-span-2">
                 <button class="{{ $primary }}">Add banner</button>
             </div>
         </form>
