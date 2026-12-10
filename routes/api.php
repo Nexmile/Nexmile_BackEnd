@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\V1\OrderChatController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProfileController;
+use App\Http\Controllers\Api\V1\PromotionController;
 use App\Http\Controllers\Api\V1\RestaurantController;
 use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\V1\Rider\EarningsController as RiderEarningsController;
@@ -203,6 +204,29 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
          * change from the server rather than through a Play Store release.
          */
         Route::get('home', [HomeController::class, 'index'])->name('home');
+
+        /*
+         * Promoted placements: banners on the screens that are not home.
+         *
+         * Home keeps serving its own inside `GET /home` — a second call to
+         * draw the first screen somebody opens is the one request worth not
+         * making. Everything else asks here.
+         *
+         * The two tracking calls are throttled and always answer 202. A count
+         * that fails must never become an error the app has to handle; the
+         * worst case is a banner undercounted, which is the right way round.
+         */
+        Route::prefix('promotions')->name('promotions.')->group(function () {
+            Route::get('/', [PromotionController::class, 'index'])->name('index');
+
+            Route::post('impressions', [PromotionController::class, 'impressions'])
+                ->middleware('throttle:promotions')->name('impressions');
+
+            Route::post('{banner}/click', [PromotionController::class, 'click'])
+                ->whereNumber('banner')
+                ->middleware('throttle:promotions')->name('click');
+        });
+
         Route::get('filters', [FilterController::class, 'index'])->name('filters');
         Route::get('report-categories', [RiderReportController::class, 'categories'])->name('report-categories');
         Route::get('collections/{slug}', [CollectionController::class, 'show'])->name('collections.show');

@@ -73,6 +73,11 @@ Built as you specified. Sections are ordered by the server, and an empty
 section is omitted rather than sent empty — no banners configured means no
 `banners` section at all, so do not rely on a fixed index.
 
+There is also a **`banner_top`** section, the single slot above everything
+else, in the same shape as `banners`. Both carry **`sponsored`**, and when it
+is true the app must draw a Sponsored label — see [PROMOTIONS.md](PROMOTIONS.md),
+which also covers the banners on the category and search screens.
+
 ```json
 {
   "data": {
@@ -84,6 +89,7 @@ section is omitted rather than sent empty — no banners configured means no
             "id": 1,
             "image_url": "https://…/banner.jpg?signature=…",
             "alt_text": "Items at 50% off",
+            "sponsored": false,
             "action": { "type": "collection", "value": "under-250" },
             "starts_at": "2026-08-28T00:00:00.000000Z",
             "ends_at": "2026-09-04T00:00:00.000000Z"

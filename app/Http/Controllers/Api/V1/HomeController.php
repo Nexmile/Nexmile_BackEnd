@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\BannerPlacement;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RestaurantResource;
 use App\Models\Banner;
@@ -74,13 +75,23 @@ class HomeController extends Controller
             HomeCache::KEY,
             now()->addSeconds(HomeCache::ttlSeconds()),
             fn () => [
-                'banners' => $this->banners($images),
+                'banner_top' => $this->banners($images, BannerPlacement::HomeTop),
+                'banners' => $this->banners($images, BannerPlacement::HomeCarousel),
                 'cuisines' => $this->cuisines($images),
                 'tiles' => $this->collectionTiles($images),
             ],
         );
 
         $sections = [];
+
+        /*
+         * `?? []` because a cache entry written before this section existed
+         * is still live for its TTL after a deploy, and reading a key that
+         * was never put there would 500 the home screen for a minute.
+         */
+        if (($merchandising['banner_top'] ?? []) !== []) {
+            $sections[] = ['type' => 'banner_top', 'items' => $merchandising['banner_top']];
+        }
 
         if ($merchandising['banners'] !== []) {
             $sections[] = ['type' => 'banners', 'items' => $merchandising['banners']];
@@ -157,20 +168,41 @@ class HomeController extends Controller
         ]);
     }
 
-    /** @return list<array<string, mixed>> */
-    private function banners(ImageService $images): array
+    /**
+     * One home slot's banners.
+     *
+     * Scoped by placement rather than taking every live banner. Without that,
+     * a banner sold for the biryani category screen would also appear on
+     * home — the slot somebody else paid for.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function banners(ImageService $images, BannerPlacement $placement): array
     {
-        return Banner::live()->get()->map(fn (Banner $b) => [
-            'id' => $b->id,
-            'image_url' => $images->url($b->image_path),
-            'alt_text' => $b->alt_text,
-            'action' => array_filter([
-                'type' => $b->action_type,
-                'value' => $b->action_value,
-            ], fn ($v) => $v !== null),
-            'starts_at' => $b->starts_at,
-            'ends_at' => $b->ends_at,
-        ])->all();
+        return Banner::forPlacement($placement)
+            ->take((int) config('promotions.per_placement'))
+            ->get()
+            ->map(fn (Banner $b) => [
+                'id' => $b->id,
+                'image_url' => $images->url($b->image_path),
+                'alt_text' => $b->alt_text,
+
+                /*
+                 * True means the app must draw a Sponsored label. Sent on
+                 * every banner, including the house ones, so the app never
+                 * has to read anything into the field being absent.
+                 */
+                'sponsored' => $b->is_sponsored,
+
+                'action' => array_filter([
+                    'type' => $b->action_type,
+                    'value' => $b->action_value,
+                ], fn ($v) => $v !== null),
+                'starts_at' => $b->starts_at,
+                'ends_at' => $b->ends_at,
+            ])
+            ->values()
+            ->all();
     }
 
     /** @return list<array<string, mixed>> */

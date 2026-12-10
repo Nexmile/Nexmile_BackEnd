@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web\Admin;
 
+use App\Enums\BannerPlacement;
 use App\Enums\KycStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Banner;
@@ -29,8 +30,27 @@ class MerchandisingController extends Controller
 
     public function index(): View
     {
+        /*
+         * Seven days, because that is the unit a slot is sold in and the
+         * question actually asked is "what did my week do". A lifetime total
+         * flatters an old banner and tells a new one's owner nothing.
+         */
+        $week = now()->subDays(6)->toDateString();
+
         return view('admin.merchandising', [
-            'banners' => Banner::orderBy('position')->get(),
+            'banners' => Banner::with(['merchant:id,business_name', 'cuisine:id,name'])
+                ->withSum(
+                    ['stats as impressions_week' => fn ($q) => $q->where('day', '>=', $week)],
+                    'impressions',
+                )
+                ->withSum(
+                    ['stats as clicks_week' => fn ($q) => $q->where('day', '>=', $week)],
+                    'clicks',
+                )
+                ->orderBy('placement')
+                ->orderBy('position')
+                ->get(),
+            'placements' => BannerPlacement::cases(),
             'cuisines' => Cuisine::orderBy('position')->get(),
             'collections' => Collection::with('merchants:id,business_name')->orderBy('position')->get(),
             'restaurants' => Merchant::where('kyc_status', KycStatus::Verified->value)
@@ -53,11 +73,39 @@ class MerchandisingController extends Controller
             'starts_at' => ['nullable', 'date'],
             'ends_at' => ['nullable', 'date', 'after:starts_at'],
             'position' => ['nullable', 'integer', 'min:0'],
+
+            /*
+             * Which slot, and whether it was paid for.
+             *
+             * Optional, falling back to the home carousel — the same default
+             * the column carries. A banner posted without a slot is the old
+             * behaviour, and the old behaviour was always "the home
+             * carousel"; requiring it here would break every caller to
+             * express a preference the default already states.
+             */
+            'placement' => ['sometimes', Rule::in(BannerPlacement::values())],
+            'is_sponsored' => ['sometimes', 'boolean'],
+
+            // Who paid. Optional: most banners are our own merchandising.
+            'merchant_id' => ['nullable', 'integer', 'exists:merchants,id'],
+
+            // Narrows a category banner to one cuisine screen.
+            'cuisine_id' => ['nullable', 'integer', 'exists:cuisines,id'],
         ], [
             'image.mimes' => 'Upload a JPG, PNG, WebP or animated GIF.',
             'alt_text.required' => 'Alt text is required — a screen reader has nothing else to announce.',
             'ends_at.after' => 'The end of a campaign has to come after its start.',
         ]);
+
+        $placement = BannerPlacement::from($data['placement'] ?? BannerPlacement::HomeCarousel->value);
+
+        /*
+         * A cuisine on a placement that cannot use one would be a banner that
+         * never appears: the home screen never knows which cuisine it is
+         * showing, so the condition could not match. Dropped rather than
+         * refused — the admin's intent is clear and the slot still works.
+         */
+        $cuisineId = $placement->acceptsCuisine() ? ($data['cuisine_id'] ?? null) : null;
 
         /*
          * The file is stored before the row exists.
@@ -77,6 +125,10 @@ class MerchandisingController extends Controller
             'starts_at' => $data['starts_at'] ?? null,
             'ends_at' => $data['ends_at'] ?? null,
             'position' => $data['position'] ?? 0,
+            'placement' => $placement,
+            'is_sponsored' => $request->boolean('is_sponsored'),
+            'merchant_id' => $data['merchant_id'] ?? null,
+            'cuisine_id' => $cuisineId,
         ]);
 
         return back()->with('status', 'Banner added.');
