@@ -249,6 +249,20 @@ class ImageService
         return in_array($first, (array) config('media.public_prefixes', []), true);
     }
 
+    /**
+     * The disk an object at this path belongs on.
+     *
+     * Public so the backfill command can route the same way this class does,
+     * rather than keeping its own copy of the rule and drifting out of step
+     * with it — which is exactly what happened: it hard-coded the private
+     * disk and would have rewritten a cuisine tile back into the private
+     * bucket, as private, the moment the public bucket went live.
+     */
+    public function diskFor(?string $path): string
+    {
+        return $this->isPublic($path) ? $this->publicDisk() : $this->disk();
+    }
+
     protected function publicBucketConfigured(): bool
     {
         return (bool) config('filesystems.disks.'.$this->publicDisk().'.bucket');

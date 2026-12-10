@@ -301,4 +301,115 @@ class ImagePipelineTest extends TestCase
 
         return $item;
     }
+
+    public function test_menu_category_images_are_in_the_backfill(): void
+    {
+        /*
+         * They were not, and that single missing line was the whole problem:
+         * `categories/` held 23 objects totalling 41.9 MB on production — an
+         * average of 1.8 MB to draw a category card — while every other
+         * group was being shrunk and the command reported success each time.
+         *
+         * Asserted against the group list rather than by running it, so this
+         * fails the moment somebody removes the line again.
+         */
+        $command = new \ReflectionClass(OptimiseImagesCommand::class);
+        $groups = $command->getMethod('groups');
+        $groups->setAccessible(true);
+
+        $resolved = $groups->invoke($command->newInstanceWithoutConstructor());
+
+        $this->assertArrayHasKey('categories', $resolved);
+        $this->assertSame(\App\Models\Category::class, $resolved['categories']['model']);
+        $this->assertSame('categories', $resolved['categories']['variant']);
+    }
+
+    public function test_every_group_has_sizes_configured_for_it(): void
+    {
+        /*
+         * A group whose variant is not in media.variants silently falls back
+         * to the 1200px default. That is not wrong, but it is not what
+         * anybody chose, and it is how a 300px cuisine tile would quietly be
+         * stored four times too large.
+         */
+        $command = new \ReflectionClass(OptimiseImagesCommand::class);
+        $groups = $command->getMethod('groups');
+        $groups->setAccessible(true);
+
+        foreach ($groups->invoke($command->newInstanceWithoutConstructor()) as $name => $group) {
+            $this->assertArrayHasKey(
+                $group['variant'],
+                config('media.variants'),
+                "the {$name} group uses the '{$group['variant']}' variant, which is not configured",
+            );
+        }
+    }
+
+    public function test_the_backfill_keeps_a_public_image_in_the_public_bucket(): void
+    {
+        /*
+         * The bug this exists for: the command hard-coded the private disk
+         * and wrote 'private' visibility. Once the public bucket went live it
+         * would have pulled every cuisine tile back out of it — rewriting
+         * them into the private bucket as private, which is a broken image on
+         * the home screen, caused by a command whose job is to make that
+         * screen faster.
+         */
+        Storage::fake('media-public');
+
+        config([
+            'media.public_disk' => 'media-public',
+            'filesystems.disks.media-public.bucket' => 'test-public-bucket',
+        ]);
+
+        $private = Storage::disk(config('media.disk'));
+        $public = Storage::disk('media-public');
+
+        // Stored before the public bucket existed, so it is sitting on the
+        // private disk under a path that now says it belongs in the public one.
+        $private->put('cuisines/old.jpg', (string) file_get_contents($this->photo()->getRealPath()));
+
+        $cuisine = \App\Models\Cuisine::create(['name' => 'Biryani', 'slug' => 'biryani-backfill']);
+        $cuisine->forceFill(['image_path' => 'cuisines/old.jpg'])->save();
+
+        $this->artisan('nexmile:optimise-images', ['--only' => 'cuisines'])->assertSuccessful();
+
+        $path = $cuisine->fresh()->image_path;
+
+        $public->assertExists($path);
+        $private->assertMissing($path);
+        $private->assertMissing('cuisines/old.jpg');
+    }
+
+    public function test_the_backfill_leaves_a_private_image_private(): void
+    {
+        /*
+         * Every group the backfill touches happens to be on the public
+         * allowlist today, so the private branch is exercised by taking one
+         * off it rather than by finding a group that is already private.
+         *
+         * That branch still has to work: the allowlist is the thing that can
+         * change, and if it ever stops listing a prefix, the backfill must
+         * keep that prefix where it is instead of publishing it anyway.
+         */
+        Storage::fake('media-public');
+
+        config([
+            'media.public_disk' => 'media-public',
+            'filesystems.disks.media-public.bucket' => 'test-public-bucket',
+            'media.public_prefixes' => ['cuisines'],
+        ]);
+
+        $private = Storage::disk(config('media.disk'));
+
+        $private->put('menu/1/old.jpg', (string) file_get_contents($this->photo()->getRealPath()));
+        $item = $this->merchantWithPhoto('menu/1/old.jpg');
+
+        $this->artisan('nexmile:optimise-images', ['--only' => 'menu'])->assertSuccessful();
+
+        $path = $item->fresh()->image_path;
+
+        $private->assertExists($path);
+        Storage::disk('media-public')->assertMissing($path);
+    }
 }
