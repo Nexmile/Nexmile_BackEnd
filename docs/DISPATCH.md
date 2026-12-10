@@ -272,6 +272,68 @@ On push it points at the queue worker; on the board it means nobody has picked
 the order up yet, which is not a fault at all. Reading the system setting there
 would send somebody to restart a worker that was never involved.
 
+## Testing the parts that need Redis
+
+**Thirteen tests in `tests/Feature/LiveStateTest.php` skip themselves when
+nothing answers on port 6379, and they are the tests that prove two riders
+cannot accept the same order.**
+
+```
+only one rider can hold an offer at a time
+dispatch lock is exclusive
+dispatch queue is first in first out
+an order can be pulled out of the queue
+rider location is stored and searchable by distance
+riders outside the radius are excluded
+rider without a heartbeat is not dispatchable
+going offline removes the rider from the zone
+order state round trips and tracks active orders
+delivered order leaves the active set
+timer reports remaining time and expiry
+a timer that was never started reads as expired
+live state and dispatch use separate databases
+```
+
+Skipping is the right call for the suite — a machine without Redis should not
+report a red build for something it cannot test. It is the wrong thing to leave
+alone, because a skipped test and a passing test look identical in a summary
+line, and these sat skipped on the Windows development machine for weeks while
+push dispatch was being built against them.
+
+Redis also changes what the **other** dispatch tests exercise. `DispatchTest`
+falls back to the rider's last known position when Redis is absent, so running
+the suite without it quietly tests the fallback rather than the real path.
+
+### Running them on Windows
+
+There is no official Redis build for Windows, and this machine has neither
+Docker nor WSL. The unofficial port is enough for tests:
+
+```
+C:\redis\start-redis-for-tests.cmd
+```
+
+Leave it running and the thirteen stop skipping. Nothing is installed as a
+service and nothing starts at boot, so it has to be started deliberately —
+which is the point, since the alternative is forgetting it exists.
+
+The tests use Redis databases **11, 12 and 13** and flush 12 and 13 on
+`setUp`, so runs are independent of each other and of anything else on the
+machine. They never touch database 0.
+
+### Why `GEORADIUS` and not `GEOSEARCH`
+
+`RiderLocationService` issues `GEORADIUS`, which Redis deprecated in 6.2 in
+favour of `GEOSEARCH`. That is deliberate: the Windows port is Redis **5.0.14**,
+`GEOSEARCH` does not exist there, and using it would make the rider geo-search
+tests unrunnable on the only machine available to run them. Production is
+Redis **8.0.5** on Linux, where both commands work.
+
+**Local green is not production green.** Four major versions separate the two,
+and the Windows port has been unmaintained since 2022. Passing here means the
+logic is right; it does not mean the server behaves identically. The binary
+belongs nowhere near a server.
+
 ## Guards
 
 **A rider is never offered their own order.** Filtered out of the board *and*
