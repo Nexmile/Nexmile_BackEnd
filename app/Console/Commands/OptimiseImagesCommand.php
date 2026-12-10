@@ -3,12 +3,14 @@
 namespace App\Console\Commands;
 
 use App\Models\Banner;
+use App\Models\Category;
 use App\Models\Collection as MenuCollection;
 use App\Models\Cuisine;
 use App\Models\MenuItem;
 use App\Models\Merchant;
 use App\Models\MerchantPhoto;
 use App\Services\Media\ImageOptimiser;
+use App\Services\Media\ImageService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Storage;
@@ -31,7 +33,7 @@ class OptimiseImagesCommand extends Command
 {
     protected $signature = 'nexmile:optimise-images
         {--dry-run : Report what would change and write nothing}
-        {--only= : One group only: menu, storefront, logos, banners, cuisines, collections}';
+        {--only= : One group only: menu, storefront, logos, covers, banners, cuisines, collections, categories}';
 
     protected $description = 'Resize and re-encode images stored before the upload pipeline existed';
 
@@ -55,14 +57,32 @@ class OptimiseImagesCommand extends Command
             'banners' => ['model' => Banner::class, 'column' => 'image_path', 'variant' => 'banners'],
             'cuisines' => ['model' => Cuisine::class, 'column' => 'image_path', 'variant' => 'cuisines'],
             'collections' => ['model' => MenuCollection::class, 'column' => 'banner_path', 'variant' => 'collections'],
+
+            /*
+             * Menu category images, and the reason this line exists: the
+             * group was simply missing, so the one prefix nobody was
+             * shrinking was `categories/` — 23 objects, 41.9 MB, an average
+             * of 1.8 MB each, to draw a card. Every other group here was
+             * being handled; this one silently was not, and the command
+             * reported success each time.
+             */
+            'categories' => ['model' => Category::class, 'column' => 'image_path', 'variant' => 'categories'],
         ];
     }
 
-    public function handle(ImageOptimiser $optimiser): int
+    public function handle(ImageOptimiser $optimiser, ImageService $images): int
     {
         $dry = (bool) $this->option('dry-run');
         $only = $this->option('only');
-        $disk = Storage::disk(config('media.disk'));
+
+        /*
+         * The private disk. Still needed by name because an object can be
+         * sitting here even when its path says it belongs in the public
+         * bucket — anything uploaded while the public bucket was switched
+         * off, or before it existed. Reading falls back to here, writing
+         * never does.
+         */
+        $private = Storage::disk(config('media.disk'));
 
         /*
          * Checked before anything is read, because without it every single
@@ -118,13 +138,25 @@ class OptimiseImagesCommand extends Command
                 $path = $row->getAttribute($group['column']);
 
                 try {
-                    if (! $disk->exists($path)) {
+                    /*
+                     * Read from wherever the object actually is; write to
+                     * wherever its path says it belongs. Those differ for
+                     * anything stored before the public bucket existed, and
+                     * this is what moves it across as a side effect of being
+                     * shrunk.
+                     */
+                    $target = Storage::disk($images->diskFor($path));
+                    $public = $images->isPublic($path);
+
+                    $source = $target->exists($path) ? $target : $private;
+
+                    if (! $source->exists($path)) {
                         $skipped++;
 
                         continue;
                     }
 
-                    $contents = (string) $disk->get($path);
+                    $contents = (string) $source->get($path);
                     $before = strlen($contents);
 
                     $result = $optimiser->optimiseBytes(
@@ -160,12 +192,21 @@ class OptimiseImagesCommand extends Command
                      */
                     $new = preg_replace('/\.[^.]+$/', '', $path).'.'.$result['extension'];
 
+                    $visibility = $public ? 'public' : 'private';
+
                     if ($new !== $path) {
-                        $disk->put($new, $result['contents'], 'private');
+                        $target->put($new, $result['contents'], $visibility);
                         $row->forceFill([$group['column'] => $new])->save();
-                        $disk->delete($path);
+
+                        // Deleted from where it was read, which is not
+                        // necessarily where the new one went.
+                        $source->delete($path);
                     } else {
-                        $disk->put($path, $result['contents'], 'private');
+                        $target->put($path, $result['contents'], $visibility);
+
+                        if ($source !== $target) {
+                            $source->delete($path);
+                        }
                     }
                 } catch (Throwable $e) {
                     $failed++;
