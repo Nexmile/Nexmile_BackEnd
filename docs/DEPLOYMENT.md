@@ -169,6 +169,58 @@ sudo nginx -t && sudo systemctl reload nginx
 Pointing `root` at `/var/www/nexmile` instead of `/var/www/nexmile/public` would
 expose `.env` over HTTP. Always include `/public`.
 
+### Compression — JSON was going over the wire raw
+
+`/etc/nginx/conf.d/10-nexmile-gzip.conf`, created 10 December.
+
+`nginx.conf` ships with `gzip on;` enabled and `gzip_types` **commented out**,
+and nginx's default `gzip_types` is `text/html` and nothing else. The website
+compressed. The API did not. Nobody had checked.
+
+Measured before the fix:
+
+| | raw | with `Accept-Encoding: gzip` |
+|---|---|---|
+| homepage (HTML) | 24,002 | 4,609 — worked already |
+| `docs/customer.json` | 476,214 | 476,214 — **no `content-encoding` at all** |
+| `GET /v1/home` | 124,097 | 124,097 |
+
+After:
+
+| | raw | gzipped | |
+|---|---|---|---|
+| `docs/api.json` | 896,467 | 79,220 | 91.2% |
+| `docs/customer.json` | 476,214 | 44,190 | 90.7% |
+| `GET /v1/home` | 124,097 | **7,526** | 93.9% |
+| a 30-byte 401 body | 30 | 30 | correctly left alone |
+
+The home screen is the first thing a customer opens, on Tier-2 and Tier-3
+mobile data. 124 KB is seconds of spinner; 7.5 KB is not.
+
+Choices worth knowing:
+
+- **It lives in `conf.d`, not in `nginx.conf`.** A package upgrade can replace
+  the distro's `nginx.conf` and silently revert the fix. `conf.d` survives.
+  `/etc/nginx/nginx.conf.before-gzip` holds a copy of the original either way.
+- **No `gzip on;` in that file.** `nginx.conf` already has it, and repeating it
+  is a duplicate-directive error that fails `nginx -t`. It did, on the first
+  attempt; `nginx -t` caught it before the reload, which is why `nginx -t`
+  comes before `systemctl reload nginx` every time.
+- **`gzip_comp_level 5`**, not the usual 6 — two vCPUs, and the last level
+  costs noticeably more CPU than it saves bytes.
+- **`gzip_min_length 1024`.** Most responses from this API are tiny
+  (`/favourites` is 11 bytes) and below that size the gzip header makes the
+  response *bigger*.
+- **No image or font types.** They are already compressed; gzipping them burns
+  CPU to no effect.
+
+To undo:
+
+```bash
+sudo rm /etc/nginx/conf.d/10-nexmile-gzip.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
 ## 8. HTTPS
 
 ```bash
