@@ -249,6 +249,10 @@ sudo -u www-data php artisan migrate --force
 sudo -u www-data php artisan config:cache
 sudo -u www-data php artisan route:cache
 
+# Builds the four OpenAPI documents now instead of on the request that asks
+# for one. Must come after route:cache — it documents the routes.
+sudo -u www-data HOME=/tmp php artisan scramble:cache
+
 sudo systemctl restart php8.5-fpm nexmile-worker
 ```
 
@@ -256,6 +260,26 @@ sudo systemctl restart php8.5-fpm nexmile-worker
 until it runs, and a 404 reads exactly like a backend that never shipped the
 feature — which is how an app developer ends up reporting a bug against a
 route that is sitting in the repository.
+
+`scramble:cache` is not optional either, for the opposite reason: the
+documents are cached **forever** once warmed, so skipping it leaves the
+previous release's documentation being served indefinitely. It is also wired
+into `artisan optimize`, so either route warms it.
+
+Measured on this server, 10 December:
+
+| | uncached | cached |
+|---|---|---|
+| `docs/customer.json` | 2.46s | **0.047s** |
+| `docs/api.json` | 2.78s | **0.065s** |
+| `docs/rider.json` | 0.97s | **0.048s** |
+| `docs/merchant.json` | 0.82s | **0.039s** |
+
+That is not about a developer's patience. PHP-FPM runs **five** workers here,
+the documents need no login, and a browser left open on the docs page
+re-requests one on every refresh. Four concurrent refreshes used to occupy the
+entire backend for two and a half seconds, which is a customer who cannot
+order.
 
 ### Check the commit moved. Twice now it did not.
 
@@ -317,6 +341,75 @@ sudo -u www-data php artisan config:clear
 
 Cached config never re-reads `.env`. With a cache in place, editing `.env` and
 restarting changes nothing at all.
+
+## PHP opcache
+
+`/etc/php/8.5/fpm/conf.d/99-nexmile-opcache.ini`, created 10 December.
+
+**It overrides two settings, and only two, because the rest were measured and
+found to be fine.** The temptation with opcache is to paste in a block of
+recommended values; what follows is what PHP-FPM actually reported on this
+server before any change:
+
+```
+cached_scripts   1995 of 16229 slots   (12%)   -> max_accelerated_files is ample
+memory           54 MB used, 74 MB free, 0% wasted -> 128 MB is ample
+oom_restarts     0                             -> memory never ran out
+hash_restarts    0                             -> slots never ran out
+hit_rate         93.9%, misses = first compiles only
+interned_strings 8.00 MB of 8.00 MB            -> FULL
+```
+
+So raising `memory_consumption` or `max_accelerated_files` would have been
+pure cargo cult: nothing was thrashing. The repository holds 11,773 PHP files,
+which looks alarming next to a 10,000 limit, but a request only ever compiles
+about 2,000 of them — most of `vendor` is tests and documentation that is
+never autoloaded.
+
+The two that were changed:
+
+```ini
+opcache.interned_strings_buffer=16
+opcache.validate_timestamps=0
+```
+
+**`interned_strings_buffer`** was the one genuine finding — pinned at exactly
+8.00 MB of 8.00 MB. Once that buffer is full PHP stops interning, and every
+worker keeps its own copy of every string it meets. Costs 8 MB of shared
+memory on a box with roughly 428 MB free.
+
+**`validate_timestamps=0`** stops PHP checking file modification times.
+Nothing on this server edits PHP outside a deploy, and the deploy restarts
+php8.5-fpm, which empties opcache anyway — so the checking was work that could
+never find anything.
+
+### The trade, and it has bitten people elsewhere
+
+**A PHP file edited on the server now has no effect at all until
+php8.5-fpm is reloaded.** No error, no warning: the old code simply keeps
+running. A hand-applied hotfix will appear to do nothing, and the natural
+conclusion is that the edit did not save.
+
+```bash
+sudo systemctl reload php8.5-fpm
+```
+
+The documented deploy already restarts it, so a normal deploy is unaffected.
+Artisan is also unaffected: `opcache.enable_cli` is off, so every CLI command
+reads the files as they are on disk.
+
+JIT is deliberately left disabled. It speeds up long arithmetic loops, not web
+requests that spend their time waiting on a database, and its buffer would
+cost 64 MB of RAM this box does not have.
+
+### If it needs undoing
+
+```bash
+sudo rm /etc/php/8.5/fpm/conf.d/99-nexmile-opcache.ini
+sudo systemctl restart php8.5-fpm
+```
+
+Nothing else references the file.
 
 ## Images
 

@@ -343,6 +343,35 @@ class AppServiceProvider extends ServiceProvider
     private function registerApiDocs(): void
     {
         /*
+         * Build the documents at deploy time, not on the request that asks
+         * for them.
+         *
+         * Scramble reflects over every route and controller to build a
+         * document. Measured on the production box that is **1.5 seconds and
+         * 476 KB for the customer document, on every single request** — and
+         * the documents are public by design, so the app developers can read
+         * them against the deployed API.
+         *
+         * PHP-FPM runs five workers there. Five concurrent requests to one
+         * documentation URL therefore occupy the entire backend for a second
+         * and a half, which is a customer who cannot order rather than a
+         * developer who waits. A browser left open on the docs page
+         * re-requests the document on every refresh, so that is ordinary use
+         * and not an attack.
+         *
+         * Scramble caches **forever** once warmed, which is why this is
+         * wired into `optimize` as well as sitting in the deploy sequence: a
+         * deploy that skipped the warm would otherwise serve the previous
+         * release's documentation indefinitely, and documentation that is
+         * quietly a release behind is worse than documentation that is slow.
+         */
+        $this->optimizes(
+            optimize: 'scramble:cache',
+            clear: 'scramble:clear',
+            key: 'api-docs',
+        );
+
+        /*
          * Shared by customer and rider: both sign in the same way and both
          * edit the same profile. A merchant does neither — they use
          * /merchant/login with a password.
