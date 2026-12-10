@@ -25,6 +25,55 @@ return [
     'url_ttl_minutes' => 60 * 24,
 
     /*
+     * The bucket for imagery a customer is meant to see, read without a
+     * signature so a phone and a CDN can cache it.
+     *
+     * Unset until the bucket exists, in which case ImageService uses the
+     * private disk for everything and behaves exactly as it did before. That
+     * is deliberate: this code has to be deployable before the bucket, or the
+     * API would start handing out URLs for objects that had not been copied
+     * yet.
+     */
+    'public_disk' => env('MEDIA_PUBLIC_DISK', 's3_public'),
+
+    /*
+     * The ONLY first path segments allowed in the public bucket.
+     *
+     * This list is an allowlist and the default is deny. A directory that is
+     * not named here is stored privately and served through a signed URL,
+     * which is what happens to anything somebody adds later without reading
+     * this file.
+     *
+     * That direction matters more than it looks. ImageService handles every
+     * image on the platform through one method, and three of the things it
+     * handles are not food:
+     *
+     *   door-photos/{userId}  a photograph of where a named customer lives
+     *   avatars/{userId}      a customer's face
+     *   kyc/...               Aadhaar, PAN, bank statements
+     *
+     * A denylist would publish each of those the first time somebody added a
+     * directory and forgot. An allowlist publishes nothing by accident: the
+     * cost of forgetting is a signed URL, which is merely the slower thing we
+     * already had.
+     *
+     * Measured reason any of this exists: 60 cuisine tiles reached the home
+     * screen as presigned URLs 1,876 characters long — 116 KB of the 124 KB
+     * payload was AWS signatures — and because the signature changes every
+     * second, the phone's image cache never matched and re-downloaded 560 KB
+     * of unchanged pictures on every app open.
+     */
+    'public_prefixes' => [
+        'banners',
+        'categories',
+        'collections',
+        'cuisines',
+        'menu',
+        'storefront',
+    ],
+
+
+    /*
      * What a merchant may upload. Generous on purpose: a phone photograph is
      * two to four megabytes and refusing it would mean refusing most
      * photographs taken on most phones.
