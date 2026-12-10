@@ -142,7 +142,16 @@
                 <label for="action_value" class="{{ $label }}">Target</label>
                 <input id="action_value" name="action_value" class="{{ $input }}"
                        placeholder="under-250, a restaurant id, or a URL">
-                <p class="mt-1 text-xs text-gray-600">Leave empty only when the action is "none".</p>
+                <p class="mt-1 text-xs text-gray-600">
+                    <span class="font-mono">restaurant</span> &rarr; the restaurant's <strong>id</strong> &middot;
+                    <span class="font-mono">collection</span> and <span class="font-mono">cuisine</span> &rarr; its <strong>slug</strong> &middot;
+                    <span class="font-mono">url</span> &rarr; a full <span class="font-mono">https://</span> address
+                </p>
+                <p class="mt-1 text-xs text-gray-600">
+                    Leave empty only when the action is "none". It has to point at something that
+                    exists &mdash; typing a word like "none" here makes the banner a dead tap, and
+                    the form will refuse it.
+                </p>
             </div>
 
             <div>

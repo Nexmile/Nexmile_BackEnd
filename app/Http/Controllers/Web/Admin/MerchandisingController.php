@@ -61,15 +61,65 @@ class MerchandisingController extends Controller
         ]);
     }
 
+    /**
+     * What a banner's target has to be, per action type.
+     *
+     * All six banners on production were entered through this form with
+     * `action_value` set to the literal string **"none"** — so a customer
+     * tapping the carousel was sent to restaurant "none", cuisine "none" and
+     * collection "none". Three of them pointed at collections when no
+     * collection existed at all.
+     *
+     * The old rule was `string|max:255`, and "none" is a perfectly good
+     * string. Validating against the thing it has to reference is the only
+     * version of this rule that catches a dead tap at the moment somebody
+     * creates one, rather than when a customer finds it.
+     *
+     * Which column each type references is the documented app contract, not
+     * a choice made here: `restaurant` is an id, `collection` and `cuisine`
+     * are slugs. See docs/HOME_SCREEN_V2.md.
+     *
+     * @return array<int, mixed>
+     */
+    private function actionValueRules(Request $request): array
+    {
+        $base = ['nullable', 'required_unless:action_type,none', 'string', 'max:255'];
+
+        return match ((string) $request->input('action_type')) {
+            'restaurant' => [...$base, 'exists:merchants,id'],
+            'collection' => [...$base, 'exists:collections,slug'],
+            'cuisine' => [...$base, 'exists:cuisines,slug'],
+
+            // A banner is rendered full-bleed to every customer; a plain
+            // http:// target on it is a downgrade nobody consented to.
+            'url' => [...$base, 'url', 'starts_with:https://'],
+
+            default => $base,
+        };
+    }
+
+    /** @return array<string, string> */
+    private function actionValueMessages(): array
+    {
+        return [
+            'action_value.required_unless' => 'Choose what the banner opens, or set the action to "none".',
+            'action_value.starts_with' => 'Links have to be https://, not http://.',
+        ];
+    }
+
     public function storeBanner(Request $request, ImageService $images): RedirectResponse
     {
         $data = $request->validate([
             // Animated GIF allowed here and only here — see config/media.php.
             'image' => ImageService::bannerRules(),
-            'alt_text' => ['required', 'string', 'max:120'],
+            'alt_text' => ['required', 'string', 'max:120', 'regex:/\p{L}/u', 'min:3'],
             'action_type' => ['required', Rule::in(self::ACTIONS)],
-            // Required for every action except "none", which needs no target.
-            'action_value' => ['nullable', 'required_unless:action_type,none', 'string', 'max:255'],
+
+            /*
+             * Required for every action except "none", and it has to point at
+             * something that exists — see actionValueRules().
+             */
+            'action_value' => [...$this->actionValueRules($request)],
             'starts_at' => ['nullable', 'date'],
             'ends_at' => ['nullable', 'date', 'after:starts_at'],
             'position' => ['nullable', 'integer', 'min:0'],
@@ -94,8 +144,12 @@ class MerchandisingController extends Controller
         ], [
             'image.mimes' => 'Upload a JPG, PNG, WebP or animated GIF.',
             'alt_text.required' => 'Alt text is required — a screen reader has nothing else to announce.',
+            'alt_text.regex' => 'Alt text has to describe the banner. "-" tells a blind customer nothing.',
+            'alt_text.min' => 'Alt text has to describe the banner, in at least a few words.',
             'ends_at.after' => 'The end of a campaign has to come after its start.',
-        ]);
+            'action_value.exists' => 'Nothing with that name or id exists, so the banner would be a dead tap.',
+            'action_value.url' => 'A link action needs a full https:// address.',
+        ] + $this->actionValueMessages());
 
         $placement = BannerPlacement::from($data['placement'] ?? BannerPlacement::HomeCarousel->value);
 
